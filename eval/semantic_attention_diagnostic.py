@@ -20,7 +20,7 @@ from services import attention_service
 
 DATA=Path(__file__).with_name("semantic_attention_diagnostic_22.jsonl")
 PROMPT=ChatPromptTemplate.from_messages([("system",SYSTEM_PROMPT),("human",CONTEXT_PROMPT)])
-ROUTES=("existing_deterministic","semantic_validated","translated_semantic")
+ROUTES=("existing_deterministic","semantic_validated","translated_semantic","marian_semantic")
 CHAIN_CACHE={}
 
 def chain(model):
@@ -73,10 +73,15 @@ def main():
  runtime={}
  for model in models:
   runtime[model]={"model_load_seconds":warmup(model,host)}
- needs_translation=any(route=="translated_semantic" for route in routes)
- if needs_translation:
+ needs_translation=any(route in {"translated_semantic","marian_semantic"} for route in routes)
+ if "marian_semantic" in routes:
+  buffer_settings.MULTILINGUAL_TRANSLATION_BACKEND="marian_cpu"
+  runtime["marian_cpu"]={"model_load_seconds":None,"device":"CPU"}
+ if "translated_semantic" in routes:
   translation_model=buffer_settings.MULTILINGUAL_NORMALIZATION_MODEL
   runtime[translation_model]={"model_load_seconds":warmup(translation_model,host)}
+ elif "marian_semantic" in routes:
+  translation_model="Helsinki-NLP/opus-mt-hi-en|opus-mt-mr-en"
  else: translation_model=None
  try:
   for case in cases:
@@ -93,7 +98,7 @@ def main():
      context=case.get("context","")
      context_evidence=[]
      normalization=None; translation_seconds=0.0; normalized_records=[]
-     if route=="translated_semantic":
+     if route in {"translated_semantic","marian_semantic"}:
       started=time.perf_counter()
       normalized=normalize_for_reasoning(case["message"],conversation_id=cid,message_id=mid,enabled=True)
       translation_seconds=round(time.perf_counter()-started,4)
@@ -138,9 +143,9 @@ def main():
        "error":error,"expected":{"kind":case["expected_kind"],"severity":case["expected_severity"],"requires_reply":case["expected_reply"]},
        "raw_model_interpretation":raw_model.model_dump() if raw_model else None,
        "semantic_interpretation":proposal,"semantic_interpretation_match":semantic_correct,
-       "translation":{"model":translation_model if route=="translated_semantic" else None,
+     "translation":{"model":(normalization or {}).get("translation_model") or (translation_model if route in {"translated_semantic","marian_semantic"} else None),
           "status":(normalization or {}).get("translation_status"),"text":translated_text,
-          "seconds":translation_seconds,"concept_hits":translation_concept_hits},
+          "seconds":translation_seconds,"model_load_seconds":(normalization or {}).get("model_load_seconds"),"concept_hits":translation_concept_hits},
        "evidence_validation":validation,"severity":decision.get("severity") or "NONE",
        "recommendation_kind":final_kind,"policy_status":policy_status,"recommendation_match":final_kind==case["expected_kind"],
        "model_interpretation_error":bool(semantic_correct.get("applicable") and not semantic_correct.get("correct")),
@@ -166,7 +171,7 @@ def main():
    n=len(rs); semantic_rows=[row for row in rs if row["semantic_interpretation_match"]["applicable"]]
    relevant=[case for case in cases if case["expected_severity"]!="NONE"]
    by_id={r["id"]:r for r in rs}; imp=[by_id[c["id"]] for c in relevant if c["id"] in by_id]
-   translation_rows=[r for r in rs if r["route"]=="translated_semantic" and r["translation"]["status"] not in {None,"NOT_NEEDED","DISABLED"}]
+   translation_rows=[r for r in rs if r["route"] in {"translated_semantic","marian_semantic"} and r["translation"]["status"] not in {None,"NOT_NEEDED","DISABLED"}]
    summary["route_metrics"][model+"/"+route]={"n":n,"expected_n":len(cases),"complete":n==len(cases),
       "requires_reply_accuracy":round(sum(r["raw_model_interpretation"] is not None and r["raw_model_interpretation"].get("requires_reply")==r["expected"]["requires_reply"] for r in rs)/max(1,n),4),
       "semantic_interpretation_accuracy":round(sum(r["semantic_interpretation_match"].get("correct",False) for r in semantic_rows)/max(1,len(semantic_rows)),4) if semantic_rows else None,

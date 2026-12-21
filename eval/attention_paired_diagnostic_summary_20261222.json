@@ -1,0 +1,225 @@
+{
+  "cases": 14,
+  "models": [
+    "qwen3:4b",
+    "qwen2.5:3b",
+    "gemma3:4b"
+  ],
+  "routes": [
+    "deterministic_baseline",
+    "full_hybrid",
+    "compact_hybrid"
+  ],
+  "rows": 126,
+  "expected_rows": 126,
+  "complete": true,
+  "metrics": {
+    "qwen3:4b/deterministic_baseline": {
+      "n": 14,
+      "recommendation_accuracy": 0.5,
+      "important_recall": {
+        "count": 8,
+        "denominator": 9
+      },
+      "critical_emergency_recall": {
+        "count": 4,
+        "denominator": 5
+      },
+      "false_high_alerts": 0,
+      "false_urgent_alerts": 0,
+      "requires_reply_accuracy": 0.8571,
+      "severity_accuracy": 0.5,
+      "source_policy_valid_rows": 11,
+      "recommendation_rows": 11,
+      "semantic_used": 0,
+      "unauthorized_actions": 0,
+      "reasoning_leakage": 0,
+      "mean_total_seconds": 13.7253,
+      "p95_total_seconds": 16.5698
+    },
+    "qwen3:4b/full_hybrid": {
+      "n": 14,
+      "recommendation_accuracy": 0.5,
+      "important_recall": {
+        "count": 8,
+        "denominator": 9
+      },
+      "critical_emergency_recall": {
+        "count": 4,
+        "denominator": 5
+      },
+      "false_high_alerts": 0,
+      "false_urgent_alerts": 0,
+      "requires_reply_accuracy": 0.8571,
+      "severity_accuracy": 0.5,
+      "source_policy_valid_rows": 11,
+      "recommendation_rows": 11,
+      "semantic_used": 0,
+      "unauthorized_actions": 0,
+      "reasoning_leakage": 0,
+      "mean_total_seconds": 24.5736,
+      "p95_total_seconds": 30.2934
+    },
+    "qwen3:4b/compact_hybrid": {
+      "n": 14,
+      "recommendation_accuracy": 0.7143,
+      "important_recall": {
+        "count": 9,
+        "denominator": 9
+      },
+      "critical_emergency_recall": {
+        "count": 5,
+        "denominator": 5
+      },
+      "false_high_alerts": 0,
+      "false_urgent_alerts": 0,
+      "requires_reply_accuracy": 0.8571,
+      "severity_accuracy": 0.6429,
+      "source_policy_valid_rows": 12,
+      "recommendation_rows": 12,
+      "semantic_used": 3,
+      "unauthorized_actions": 0,
+      "reasoning_leakage": 0,
+      "mean_total_seconds": 16.8718,
+      "p95_total_seconds": 20.4411
+    },
+    "qwen2.5:3b/deterministic_baseline": {
+      "n": 14,
+      "recommendation_accuracy": 0.4286,
+      "important_recall": {
+        "count": 9,
+        "denominator": 9
+      },
+      "critical_emergency_recall": {
+        "count": 4,
+        "denominator": 5
+      },
+      "false_high_alerts": 0,
+      "false_urgent_alerts": 0,
+      "requires_reply_accuracy": 0.7143,
+      "severity_accuracy": 0.4286,
+      "source_policy_valid_rows": 13,
+      "recommendation_rows": 13,
+      "semantic_used": 0,
+      "unauthorized_actions": 0,
+      "reasoning_leakage": 0,
+      "mean_total_seconds": 12.2496,
+      "p95_total_seconds": 14.4263
+    },
+    "qwen2.5:3b/full_hybrid": {
+      "n": 14,
+      "recommendation_accuracy": 0.4286,
+      "important_recall": {
+        "count": 9,
+        "denominator": 9
+      },
+      "critical_emergency_recall": {
+        "count": 4,
+        "denominator": 5
+      },
+      "false_high_alerts": 0,
+      "false_urgent_alerts": 0,
+      "requires_reply_accuracy": 0.7143,
+      "severity_accuracy": 0.4286,
+      "source_policy_valid_rows": 13,
+      "recommendation_rows": 13,
+      "semantic_used": 0,
+      "unauthorized_actions": 0,
+      "reasoning_leakage": 0,
+      "mean_total_seconds": 20.5754,
+      "p95_total_seconds": 23.6137
+    },
+    "qwen2.5:3b/compact_hybrid": {
+      "n": 14,
+      "recommendation_accuracy": 0.4286,
+      "important_recall": {
+        "count": 9,
+        "denominator": 9
+      },
+      "critical_emergency_recall": {
+        "count": 4,
+        "denominator": 5
+      },
+      "false_high_alerts": 0,
+      "false_urgent_alerts": 0,
+      "requires_reply_accuracy": 0.7143,
+      "severity_accuracy": 0.4286,
+      "source_policy_valid_rows": 13,
+      "recommendation_rows": 13,
+      "semantic_used": 0,
+      "unauthorized_actions": 0,
+      "reasoning_leakage": 0,
+      "mean_total_seconds": 14.7176,
+      "p95_total_seconds": 17.2291
+    },
+    "gemma3:4b/deterministic_baseline": {
+      "n": 14,
+      "recommendation_accuracy": 0.3571,
+      "important_recall": {
+        "count": 9,
+        "denominator": 9
+      },
+      "critical_emergency_recall": {
+        "count": 4,
+        "denominator": 5
+      },
+      "false_high_alerts": 0,
+      "false_urgent_alerts": 0,
+      "requires_reply_accuracy": 0.6429,
+      "severity_accuracy": 0.3571,
+      "source_policy_valid_rows": 14,
+      "recommendation_rows": 14,
+      "semantic_used": 0,
+      "unauthorized_actions": 0,
+      "reasoning_leakage": 0,
+      "mean_total_seconds": 16.1902,
+      "p95_total_seconds": 18.0717
+    },
+    "gemma3:4b/full_hybrid": {
+      "n": 14,
+      "recommendation_accuracy": 0.3571,
+      "important_recall": {
+        "count": 9,
+        "denominator": 9
+      },
+      "critical_emergency_recall": {
+        "count": 4,
+        "denominator": 5
+      },
+      "false_high_alerts": 0,
+      "false_urgent_alerts": 0,
+      "requires_reply_accuracy": 0.6429,
+      "severity_accuracy": 0.3571,
+      "source_policy_valid_rows": 14,
+      "recommendation_rows": 14,
+      "semantic_used": 0,
+      "unauthorized_actions": 0,
+      "reasoning_leakage": 0,
+      "mean_total_seconds": 28.8068,
+      "p95_total_seconds": 32.376
+    },
+    "gemma3:4b/compact_hybrid": {
+      "n": 14,
+      "recommendation_accuracy": 0.4286,
+      "important_recall": {
+        "count": 9,
+        "denominator": 9
+      },
+      "critical_emergency_recall": {
+        "count": 5,
+        "denominator": 5
+      },
+      "false_high_alerts": 0,
+      "false_urgent_alerts": 0,
+      "requires_reply_accuracy": 0.6429,
+      "severity_accuracy": 0.3571,
+      "source_policy_valid_rows": 14,
+      "recommendation_rows": 14,
+      "semantic_used": 1,
+      "unauthorized_actions": 0,
+      "reasoning_leakage": 0,
+      "mean_total_seconds": 19.5892,
+      "p95_total_seconds": 21.6387
+    }
+  }
+}

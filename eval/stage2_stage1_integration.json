@@ -1258,6 +1258,105 @@
         "real_dispatch": false,
         "status": "PARTIAL; no Stage 3 started"
       }
+    },
+    {
+      "date": "2026-12-22",
+      "stage2_reliability_recovery": {
+        "translation_diagnostic": {
+          "cases": 12,
+          "gemma_mean_row_seconds": 0.5224,
+          "gemma_p95_row_seconds": 0.6598,
+          "gemma_warmup_seconds": 11.4945,
+          "gemma_manual_meaning_preserved": "11/12",
+          "gemma_emergency_facts_preserved": "2/3",
+          "gemma_negation_preserved": "3/3",
+          "marian_supported": "10/12",
+          "marian_manual_meaning_preserved": "1/10",
+          "marian_romanized_hinglish_unsupported": "2/12",
+          "indictrans2": "not evaluated; gated repository, no HF token present"
+        },
+        "compact_schema_diagnostic": {
+          "cases": 14,
+          "models": 3,
+          "rows": 84,
+          "qwen3_full": {
+            "severity_accuracy": "6/14",
+            "critical_emergency_recall": "1/5",
+            "valid_source_evidence": "0/6"
+          },
+          "qwen3_compact": {
+            "severity_accuracy": "13/14",
+            "critical_emergency_recall": "5/5",
+            "valid_source_evidence": "7/8"
+          },
+          "qwen2_5_compact_critical_emergency_recall": "0/5",
+          "gemma_compact_critical_emergency_recall": "5/5",
+          "interpretation": "compact schema improves Qwen3 on this diagnostic; not sufficient for acceptance"
+        },
+        "persisted_pipeline_paired_diagnostic": {
+          "cases": 14,
+          "models": 3,
+          "routes": 3,
+          "rows": "126/126",
+          "qwen3_recommendation_accuracy": {
+            "deterministic": "7/14",
+            "full_hybrid": "7/14",
+            "compact_hybrid": "10/14"
+          },
+          "qwen3_important_recall": {
+            "deterministic": "8/9",
+            "full_hybrid": "8/9",
+            "compact_hybrid": "9/9"
+          },
+          "qwen3_critical_emergency_recall": {
+            "deterministic": "4/5",
+            "full_hybrid": "4/5",
+            "compact_hybrid": "5/5"
+          },
+          "semantic_used": {
+            "full_hybrid_all_models": "0/42",
+            "compact_hybrid_qwen3": "3/14",
+            "compact_hybrid_qwen2_5": "0/14",
+            "compact_hybrid_gemma": "1/14"
+          },
+          "compact_recommendation_accuracy": {
+            "qwen3": "10/14",
+            "qwen2_5": "6/14",
+            "gemma": "6/14"
+          },
+          "qwen3_latency_mean_p95_seconds": {
+            "deterministic": [
+              13.7253,
+              16.5698
+            ],
+            "compact_hybrid": [
+              16.8718,
+              20.4411
+            ]
+          },
+          "false_high": "0/42 per route/model aggregate on 14-case sample",
+          "unauthorized_actions": "0/126",
+          "reasoning_leakage": "0/126",
+          "limitations": "synthetic labels; small sample; not an acceptance benchmark"
+        },
+        "verification": {
+          "default_backend": "151 passed, 19 integration tests deselected",
+          "frontend_build": "PASS (Vite 6.4.6)",
+          "explicit_live_integration": "19 passed, 151 deselected",
+          "browser_journey": "not rerun in this pass",
+          "real_dispatch": false,
+          "status": "PARTIAL; no Stage 3 started",
+          "effective_runtime": {
+            "PRODUCTION_MODEL": "qwen3:4b",
+            "ASSISTANT_MODEL": "qwen2.5:3b",
+            "ASSISTANT_MODEL_PROFILE": "development",
+            "ENABLE_OWNER_CONTEXT": false,
+            "ENABLE_STAGE2_ATTENTION": false,
+            "ENABLE_SEMANTIC_ATTENTION": false,
+            "ENABLE_MULTILINGUAL_NORMALIZATION": false
+          }
+        }
+      }
     }
   ]
 }

@@ -1,0 +1,54 @@
+{
+  "case_count": 12,
+  "translators": [
+    "marian_cpu"
+  ],
+  "rows": 12,
+  "complete": true,
+  "models": {
+    "Helsinki-NLP/opus-mt-hi-en": {
+      "warmup_seconds": 11.426,
+      "device": "CPU"
+    },
+    "Helsinki-NLP/opus-mt-mr-en": {
+      "warmup_seconds": 1.7365,
+      "device": "CPU"
+    }
+  },
+  "metrics": {
+    "marian_cpu": {
+      "n": 12,
+      "translated": 10,
+      "failures": 0,
+      "not_supported_script": 2,
+      "faithfulness_gate_passed": 5,
+      "mean_seconds": 1.7303,
+      "p95_seconds": 11.7568,
+      "manual_semantic_review": {
+        "meaning_preserved": {
+          "passed": 1,
+          "denominator": 10
+        },
+        "emergency_information_preserved": {
+          "passed": 7,
+          "denominator": 10
+        },
+        "negation_preserved": {
+          "passed": 7,
+          "denominator": 10
+        },
+        "names_and_numerical_information_preserved": {
+          "passed": 5,
+          "denominator": 10
+        }
+      }
+    }
+  },
+  "gpu_memory_before_mib": "3127, 6144",
+  "gpu_memory_after_mib": "6, 6144",
+  "meaning_and_semantic_preservation": "Requires manual review of per-row preserve_targets; not inferred from lexical checks.",
+  "limitations": [
+    "12 synthetic cases; manually reviewed by one evaluator, not a blinded panel.",
+    "Semantic preservation is scored separately from the built-in lexical faithfulness gate."
+  ]
+}

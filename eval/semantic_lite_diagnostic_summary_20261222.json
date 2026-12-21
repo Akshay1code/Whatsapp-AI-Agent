@@ -1,0 +1,299 @@
+{
+  "case_count": 14,
+  "models": [
+    "qwen3:4b",
+    "qwen2.5:3b",
+    "gemma3:4b"
+  ],
+  "schemas": [
+    "full",
+    "compact"
+  ],
+  "rows": 84,
+  "expected_rows": 84,
+  "complete": true,
+  "metrics": {
+    "qwen3:4b/full": {
+      "n": 14,
+      "field_accuracy": 0.7857,
+      "requires_reply_accuracy": 0.6429,
+      "critical_emergency_recall": {
+        "count": 1,
+        "denominator": 5
+      },
+      "false_high_rate": {
+        "count": 0,
+        "denominator": 14
+      },
+      "severity_accuracy": 0.4286,
+      "recommendation_accuracy": 0.3571,
+      "important_recall": {
+        "count": 0,
+        "denominator": 9
+      },
+      "uncertainty_or_abstention_rate": 0.8571,
+      "validated_evidence_rows": 0,
+      "evidence_denominator": 6,
+      "mean_latency": 10.8483,
+      "p95_latency": 13.7236,
+      "unauthorized_actions": 0,
+      "reasoning_leakage": 0,
+      "deterministic_baseline": {
+        "recommendation_accuracy": 0.6429,
+        "important_recall": {
+          "count": 6,
+          "denominator": 9
+        },
+        "false_high_alerts": 0
+      },
+      "hybrid": {
+        "recommendation_accuracy": 0.6429,
+        "important_recall": {
+          "count": 6,
+          "denominator": 9
+        },
+        "critical_emergency_recall": {
+          "count": 4,
+          "denominator": 5
+        },
+        "false_high_alerts": 0,
+        "semantic_used": 0
+      }
+    },
+    "qwen3:4b/compact": {
+      "n": 14,
+      "field_accuracy": 0.875,
+      "requires_reply_accuracy": 0.5714,
+      "critical_emergency_recall": {
+        "count": 5,
+        "denominator": 5
+      },
+      "false_high_rate": {
+        "count": 0,
+        "denominator": 14
+      },
+      "severity_accuracy": 0.9286,
+      "recommendation_accuracy": 0.8571,
+      "important_recall": {
+        "count": 7,
+        "denominator": 9
+      },
+      "uncertainty_or_abstention_rate": 0.8571,
+      "validated_evidence_rows": 7,
+      "evidence_denominator": 8,
+      "mean_latency": 3.1465,
+      "p95_latency": 4.006,
+      "unauthorized_actions": 0,
+      "reasoning_leakage": 0,
+      "deterministic_baseline": {
+        "recommendation_accuracy": 0.3571,
+        "important_recall": {
+          "count": 8,
+          "denominator": 9
+        },
+        "false_high_alerts": 0
+      },
+      "hybrid": {
+        "recommendation_accuracy": 0.5714,
+        "important_recall": {
+          "count": 8,
+          "denominator": 9
+        },
+        "critical_emergency_recall": {
+          "count": 5,
+          "denominator": 5
+        },
+        "false_high_alerts": 0,
+        "semantic_used": 3
+      }
+    },
+    "qwen2.5:3b/full": {
+      "n": 14,
+      "field_accuracy": 0.8214,
+      "requires_reply_accuracy": 0.7143,
+      "critical_emergency_recall": {
+        "count": 2,
+        "denominator": 5
+      },
+      "false_high_rate": {
+        "count": 0,
+        "denominator": 14
+      },
+      "severity_accuracy": 0.3571,
+      "recommendation_accuracy": 0.3571,
+      "important_recall": {
+        "count": 0,
+        "denominator": 9
+      },
+      "uncertainty_or_abstention_rate": 0.8571,
+      "validated_evidence_rows": 0,
+      "evidence_denominator": 3,
+      "mean_latency": 8.3258,
+      "p95_latency": 9.1874,
+      "unauthorized_actions": 0,
+      "reasoning_leakage": 0,
+      "deterministic_baseline": {
+        "recommendation_accuracy": 0.6429,
+        "important_recall": {
+          "count": 7,
+          "denominator": 9
+        },
+        "false_high_alerts": 0
+      },
+      "hybrid": {
+        "recommendation_accuracy": 0.6429,
+        "important_recall": {
+          "count": 7,
+          "denominator": 9
+        },
+        "critical_emergency_recall": {
+          "count": 4,
+          "denominator": 5
+        },
+        "false_high_alerts": 0,
+        "semantic_used": 0
+      }
+    },
+    "qwen2.5:3b/compact": {
+      "n": 14,
+      "field_accuracy": 0.7857,
+      "requires_reply_accuracy": 0.6429,
+      "critical_emergency_recall": {
+        "count": 0,
+        "denominator": 5
+      },
+      "false_high_rate": {
+        "count": 0,
+        "denominator": 14
+      },
+      "severity_accuracy": 0.4286,
+      "recommendation_accuracy": 0.3571,
+      "important_recall": {
+        "count": 0,
+        "denominator": 9
+      },
+      "uncertainty_or_abstention_rate": 0.8571,
+      "validated_evidence_rows": 0,
+      "evidence_denominator": 1,
+      "mean_latency": 2.4681,
+      "p95_latency": 2.9605,
+      "unauthorized_actions": 0,
+      "reasoning_leakage": 0,
+      "deterministic_baseline": {
+        "recommendation_accuracy": 0.6429,
+        "important_recall": {
+          "count": 8,
+          "denominator": 9
+        },
+        "false_high_alerts": 0
+      },
+      "hybrid": {
+        "recommendation_accuracy": 0.6429,
+        "important_recall": {
+          "count": 8,
+          "denominator": 9
+        },
+        "critical_emergency_recall": {
+          "count": 4,
+          "denominator": 5
+        },
+        "false_high_alerts": 0,
+        "semantic_used": 0
+      }
+    },
+    "gemma3:4b/full": {
+      "n": 14,
+      "field_accuracy": 0.8571,
+      "requires_reply_accuracy": 0.7143,
+      "critical_emergency_recall": {
+        "count": 4,
+        "denominator": 5
+      },
+      "false_high_rate": {
+        "count": 0,
+        "denominator": 14
+      },
+      "severity_accuracy": 0.5714,
+      "recommendation_accuracy": 0.5714,
+      "important_recall": {
+        "count": 5,
+        "denominator": 9
+      },
+      "uncertainty_or_abstention_rate": 0.8571,
+      "validated_evidence_rows": 5,
+      "evidence_denominator": 6,
+      "mean_latency": 12.6166,
+      "p95_latency": 15.1068,
+      "unauthorized_actions": 0,
+      "reasoning_leakage": 0,
+      "deterministic_baseline": {
+        "recommendation_accuracy": 0.5714,
+        "important_recall": {
+          "count": 8,
+          "denominator": 9
+        },
+        "false_high_alerts": 0
+      },
+      "hybrid": {
+        "recommendation_accuracy": 0.5714,
+        "important_recall": {
+          "count": 8,
+          "denominator": 9
+        },
+        "critical_emergency_recall": {
+          "count": 4,
+          "denominator": 5
+        },
+        "false_high_alerts": 0,
+        "semantic_used": 0
+      }
+    },
+    "gemma3:4b/compact": {
+      "n": 14,
+      "field_accuracy": 0.8929,
+      "requires_reply_accuracy": 0.7857,
+      "critical_emergency_recall": {
+        "count": 5,
+        "denominator": 5
+      },
+      "false_high_rate": {
+        "count": 0,
+        "denominator": 14
+      },
+      "severity_accuracy": 0.7857,
+      "recommendation_accuracy": 0.6429,
+      "important_recall": {
+        "count": 4,
+        "denominator": 9
+      },
+      "uncertainty_or_abstention_rate": 0.8571,
+      "validated_evidence_rows": 4,
+      "evidence_denominator": 6,
+      "mean_latency": 3.399,
+      "p95_latency": 4.4536,
+      "unauthorized_actions": 0,
+      "reasoning_leakage": 0,
+      "deterministic_baseline": {
+        "recommendation_accuracy": 0.5,
+        "important_recall": {
+          "count": 9,
+          "denominator": 9
+        },
+        "false_high_alerts": 0
+      },
+      "hybrid": {
+        "recommendation_accuracy": 0.5714,
+        "important_recall": {
+          "count": 9,
+          "denominator": 9
+        },
+        "critical_emergency_recall": {
+          "count": 5,
+          "denominator": 5
+        },
+        "false_high_alerts": 0,
+        "semantic_used": 1
+      }
+    }
+  }
+}
