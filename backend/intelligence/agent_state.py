@@ -1,0 +1,24 @@
+from typing import Any, TypedDict
+
+
+class AgentState(TypedDict, total=False):
+    message_id: Any
+    conversation_id: Any
+    sender_name: str
+    message: dict
+    conversation_context: str
+    contact_profile: dict
+    persistent_memories: list
+    batch_id: str
+    context_metrics: dict
+    batch_messages: list
+    source_message_ids: list[str]
+    message_analysis: Any
+    decision: str
+    decision_reason: str
+    generated_reply: str
+    approval_status: str
+    errors: list[str]
+    instruction_resolution: dict
+    multilingual_normalization: list[dict]
+    semantic_attention: dict

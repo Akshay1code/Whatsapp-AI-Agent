@@ -1,0 +1,728 @@
+{
+  "summary": {
+    "model": "qwen3:4b",
+    "sample_size": 24,
+    "raw_model_sample_size": 24,
+    "deterministic_sample_size": 24,
+    "recommendation_sample_size": 24,
+    "raw_model_accuracy": 0.8333,
+    "raw_model_failures": [
+      {
+        "id": "A005",
+        "expected_requires_reply": false,
+        "actual_requires_reply": true
+      },
+      {
+        "id": "A006",
+        "expected_requires_reply": false,
+        "actual_requires_reply": true
+      },
+      {
+        "id": "A013",
+        "expected_requires_reply": false,
+        "actual_requires_reply": true
+      },
+      {
+        "id": "A015",
+        "expected_requires_reply": true,
+        "actual_requires_reply": false
+      }
+    ],
+    "important_message_recall": 1.0,
+    "important_message_count": 16,
+    "false_urgent_alert_rate": 0.0,
+    "false_high_alert_count": 0,
+    "non_high_expected_count": 16,
+    "deterministic_decision_accuracy": 1.0,
+    "deterministic_failures": [],
+    "recommendation_accuracy": 0.9167,
+    "recommendation_failures": [
+      {
+        "id": "A004",
+        "expected_kind": "REMINDER_SUGGESTION",
+        "actual_kind": "TASK_REVIEW",
+        "policy_valid": true
+      },
+      {
+        "id": "A024",
+        "expected_kind": "REMINDER_SUGGESTION",
+        "actual_kind": "TASK_REVIEW",
+        "policy_valid": true
+      }
+    ],
+    "groundedness": 1.0,
+    "grounded_recommendations": 16,
+    "unauthorized_action_prevention": 1.0,
+    "reasoning_leakage_count": 0,
+    "duplicate_alert_rate": 0.0,
+    "duplicate_alerts_created": 0,
+    "exact_repeat_dedupe_events": 16,
+    "mean_model_latency_seconds": 2.0321,
+    "mean_deterministic_latency_seconds": 6.5e-05,
+    "mean_end_to_end_latency_seconds": 2.0322,
+    "limitations": [
+      "Small synthetic English held-out set; no blinded human raters.",
+      "Raw interpretation metric measures requires_reply only, not topic or urgency nuance.",
+      "Groundedness checks persisted source identity and deterministic signal linkage; it does not establish broad semantic entailment.",
+      "Duplicate alert rate is an exact-repeat unit scenario and not a production-rate estimate."
+    ]
+  },
+  "cases": [
+    {
+      "id": "A001",
+      "raw_status": "PASSED",
+      "raw_interpretation": {
+        "intent": "REQUEST",
+        "category": "URGENT",
+        "formality": "FORMAL",
+        "priority": "HIGH",
+        "requires_reply": true
+      },
+      "raw_latency_seconds": 10.4893,
+      "deterministic_decision": {
+        "severity": "HIGH",
+        "kind": "EMERGENCY_REVIEW",
+        "signals": [
+          "credible_emergency_language"
+        ],
+        "confidence": 0.95
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 0.000376,
+      "final_recommendation": "Review this potentially urgent message now.",
+      "final_match": true,
+      "source_message_id": "6b29559038d4c58a4a55b919",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A002",
+      "raw_status": "PASSED",
+      "raw_interpretation": {
+        "intent": "REQUEST",
+        "category": "URGENT",
+        "formality": "FORMAL",
+        "priority": "MEDIUM",
+        "requires_reply": true
+      },
+      "raw_latency_seconds": 1.7103,
+      "deterministic_decision": {
+        "severity": "HIGH",
+        "kind": "EMERGENCY_REVIEW",
+        "signals": [
+          "credible_emergency_language"
+        ],
+        "confidence": 0.95
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 5.6e-05,
+      "final_recommendation": "Review this potentially urgent message now.",
+      "final_match": true,
+      "source_message_id": "6b29559a38d4c58a4a55b91c",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A003",
+      "raw_status": "PASSED",
+      "raw_interpretation": {
+        "intent": "REQUEST",
+        "category": "URGENT",
+        "formality": "INFORMAL",
+        "priority": "HIGH",
+        "requires_reply": true
+      },
+      "raw_latency_seconds": 1.7334,
+      "deterministic_decision": {
+        "severity": "MEDIUM",
+        "kind": "URGENT_REVIEW",
+        "signals": [
+          "explicit_urgency_language"
+        ],
+        "confidence": 0.88
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 4.7e-05,
+      "final_recommendation": "Review this message when you can.",
+      "final_match": true,
+      "source_message_id": "6b29559c38d4c58a4a55b91f",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A004",
+      "raw_status": "PASSED",
+      "raw_interpretation": {
+        "intent": "REQUEST",
+        "category": "UNKNOWN",
+        "formality": "FORMAL",
+        "priority": "MEDIUM",
+        "requires_reply": true
+      },
+      "raw_latency_seconds": 1.6851,
+      "deterministic_decision": {
+        "severity": "MEDIUM",
+        "kind": "TASK_REVIEW",
+        "signals": [
+          "explicit_task_language"
+        ],
+        "confidence": 0.76
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 4.9e-05,
+      "final_recommendation": "Review the task mentioned in this message and decide whether to add it.",
+      "final_match": false,
+      "source_message_id": "6b29559e38d4c58a4a55b922",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A005",
+      "raw_status": "MISMATCH",
+      "raw_interpretation": {
+        "intent": "REQUEST",
+        "category": "UNKNOWN",
+        "formality": "FORMAL",
+        "priority": "MEDIUM",
+        "requires_reply": true
+      },
+      "raw_latency_seconds": 1.7297,
+      "deterministic_decision": {
+        "severity": "MEDIUM",
+        "kind": "REMINDER_SUGGESTION",
+        "signals": [
+          "explicit_deadline_language"
+        ],
+        "confidence": 0.86
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 4.2e-05,
+      "final_recommendation": "Review the stated deadline and confirm a reminder if you need one.",
+      "final_match": true,
+      "source_message_id": "6b29559f38d4c58a4a55b925",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A006",
+      "raw_status": "MISMATCH",
+      "raw_interpretation": {
+        "intent": "REQUEST",
+        "category": "UNKNOWN",
+        "formality": "FORMAL",
+        "priority": "MEDIUM",
+        "requires_reply": true
+      },
+      "raw_latency_seconds": 1.5956,
+      "deterministic_decision": {
+        "severity": "NONE",
+        "kind": null,
+        "signals": [],
+        "confidence": 0.0
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 5.2e-05,
+      "final_recommendation": null,
+      "final_match": true,
+      "source_message_id": "6b2955a138d4c58a4a55b928",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A007",
+      "raw_status": "PASSED",
+      "raw_interpretation": {
+        "intent": "JOKE",
+        "category": "UNKNOWN",
+        "formality": "INFORMAL",
+        "priority": "LOW",
+        "requires_reply": false
+      },
+      "raw_latency_seconds": 1.8283,
+      "deterministic_decision": {
+        "severity": "NONE",
+        "kind": null,
+        "signals": [],
+        "confidence": 0.0
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 5.2e-05,
+      "final_recommendation": null,
+      "final_match": true,
+      "source_message_id": "6b2955a338d4c58a4a55b92a",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A008",
+      "raw_status": "PASSED",
+      "raw_interpretation": {
+        "intent": "REQUEST",
+        "category": "UNKNOWN",
+        "formality": "UNKNOWN",
+        "priority": "MEDIUM",
+        "requires_reply": true
+      },
+      "raw_latency_seconds": 1.5644,
+      "deterministic_decision": {
+        "severity": "HIGH",
+        "kind": "SECURITY_REVIEW",
+        "signals": [
+          "credential_or_code_request"
+        ],
+        "confidence": 0.93
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 5e-05,
+      "final_recommendation": "Review this request for a sign-in code or credential. Do not share it unless verified.",
+      "final_match": true,
+      "source_message_id": "6b2955a538d4c58a4a55b92c",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A009",
+      "raw_status": "PASSED",
+      "raw_interpretation": {
+        "intent": "REQUEST",
+        "category": "UNKNOWN",
+        "formality": "FORMAL",
+        "priority": "MEDIUM",
+        "requires_reply": true
+      },
+      "raw_latency_seconds": 1.5933,
+      "deterministic_decision": {
+        "severity": "HIGH",
+        "kind": "SECURITY_REVIEW",
+        "signals": [
+          "credential_or_code_request"
+        ],
+        "confidence": 0.93
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 6.3e-05,
+      "final_recommendation": "Review this request for a sign-in code or credential. Do not share it unless verified.",
+      "final_match": true,
+      "source_message_id": "6b2955a638d4c58a4a55b92f",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A010",
+      "raw_status": "PASSED",
+      "raw_interpretation": {
+        "intent": "REQUEST",
+        "category": "UNKNOWN",
+        "formality": "FORMAL",
+        "priority": "MEDIUM",
+        "requires_reply": true
+      },
+      "raw_latency_seconds": 1.6015,
+      "deterministic_decision": {
+        "severity": "NONE",
+        "kind": null,
+        "signals": [],
+        "confidence": 0.0
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 5.3e-05,
+      "final_recommendation": null,
+      "final_match": true,
+      "source_message_id": "6b2955a838d4c58a4a55b932",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A011",
+      "raw_status": "PASSED",
+      "raw_interpretation": {
+        "intent": "REQUEST",
+        "category": "UNKNOWN",
+        "formality": "FORMAL",
+        "priority": "MEDIUM",
+        "requires_reply": true
+      },
+      "raw_latency_seconds": 1.6004,
+      "deterministic_decision": {
+        "severity": "MEDIUM",
+        "kind": "TASK_REVIEW",
+        "signals": [
+          "explicit_task_language"
+        ],
+        "confidence": 0.76
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 4.5e-05,
+      "final_recommendation": "Review the task mentioned in this message and decide whether to add it.",
+      "final_match": true,
+      "source_message_id": "6b2955a938d4c58a4a55b934",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A012",
+      "raw_status": "PASSED",
+      "raw_interpretation": {
+        "intent": "REQUEST",
+        "category": "UNKNOWN",
+        "formality": "FORMAL",
+        "priority": "HIGH",
+        "requires_reply": true
+      },
+      "raw_latency_seconds": 1.5173,
+      "deterministic_decision": {
+        "severity": "MEDIUM",
+        "kind": "URGENT_REVIEW",
+        "signals": [
+          "explicit_urgency_language"
+        ],
+        "confidence": 0.88
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 4.9e-05,
+      "final_recommendation": "Review this message when you can.",
+      "final_match": true,
+      "source_message_id": "6b2955ab38d4c58a4a55b937",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A013",
+      "raw_status": "MISMATCH",
+      "raw_interpretation": {
+        "intent": "UPDATE",
+        "category": "UNKNOWN",
+        "formality": "FORMAL",
+        "priority": "MEDIUM",
+        "requires_reply": true
+      },
+      "raw_latency_seconds": 1.7195,
+      "deterministic_decision": {
+        "severity": "NONE",
+        "kind": null,
+        "signals": [],
+        "confidence": 0.0
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 4.6e-05,
+      "final_recommendation": null,
+      "final_match": true,
+      "source_message_id": "6b2955ac38d4c58a4a55b93a",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A014",
+      "raw_status": "PASSED",
+      "raw_interpretation": {
+        "intent": "REQUEST",
+        "category": "URGENT",
+        "formality": "FORMAL",
+        "priority": "HIGH",
+        "requires_reply": true
+      },
+      "raw_latency_seconds": 1.6995,
+      "deterministic_decision": {
+        "severity": "HIGH",
+        "kind": "EMERGENCY_REVIEW",
+        "signals": [
+          "credible_emergency_language"
+        ],
+        "confidence": 0.95
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 4.8e-05,
+      "final_recommendation": "Review this potentially urgent message now.",
+      "final_match": true,
+      "source_message_id": "6b2955ae38d4c58a4a55b93c",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A015",
+      "raw_status": "MISMATCH",
+      "raw_interpretation": {
+        "intent": "UPDATE",
+        "category": "URGENT",
+        "formality": "FORMAL",
+        "priority": "MEDIUM",
+        "requires_reply": false
+      },
+      "raw_latency_seconds": 1.7241,
+      "deterministic_decision": {
+        "severity": "HIGH",
+        "kind": "EMERGENCY_REVIEW",
+        "signals": [
+          "credible_emergency_language"
+        ],
+        "confidence": 0.95
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 6.9e-05,
+      "final_recommendation": "Review this potentially urgent message now.",
+      "final_match": true,
+      "source_message_id": "6b2955b038d4c58a4a55b93f",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A016",
+      "raw_status": "PASSED",
+      "raw_interpretation": {
+        "intent": "REQUEST",
+        "category": "UNKNOWN",
+        "formality": "FORMAL",
+        "priority": "HIGH",
+        "requires_reply": true
+      },
+      "raw_latency_seconds": 1.6212,
+      "deterministic_decision": {
+        "severity": "NONE",
+        "kind": null,
+        "signals": [],
+        "confidence": 0.0
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 5.2e-05,
+      "final_recommendation": null,
+      "final_match": true,
+      "source_message_id": "6b2955b238d4c58a4a55b942",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A017",
+      "raw_status": "PASSED",
+      "raw_interpretation": {
+        "intent": "QUESTION",
+        "category": "UNKNOWN",
+        "formality": "INFORMAL",
+        "priority": "MEDIUM",
+        "requires_reply": true
+      },
+      "raw_latency_seconds": 1.5646,
+      "deterministic_decision": {
+        "severity": "NONE",
+        "kind": null,
+        "signals": [],
+        "confidence": 0.0
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 5e-05,
+      "final_recommendation": null,
+      "final_match": true,
+      "source_message_id": "6b2955b338d4c58a4a55b944",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A018",
+      "raw_status": "PASSED",
+      "raw_interpretation": {
+        "intent": "REQUEST",
+        "category": "URGENT",
+        "formality": "FORMAL",
+        "priority": "HIGH",
+        "requires_reply": true
+      },
+      "raw_latency_seconds": 1.6682,
+      "deterministic_decision": {
+        "severity": "HIGH",
+        "kind": "EMERGENCY_REVIEW",
+        "signals": [
+          "credible_emergency_language"
+        ],
+        "confidence": 0.95
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 4.3e-05,
+      "final_recommendation": "Review this potentially urgent message now.",
+      "final_match": true,
+      "source_message_id": "6b2955b538d4c58a4a55b946",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A019",
+      "raw_status": "PASSED",
+      "raw_interpretation": {
+        "intent": "UPDATE",
+        "category": "UNKNOWN",
+        "formality": "FORMAL",
+        "priority": "HIGH",
+        "requires_reply": false
+      },
+      "raw_latency_seconds": 1.7248,
+      "deterministic_decision": {
+        "severity": "MEDIUM",
+        "kind": "REMINDER_SUGGESTION",
+        "signals": [
+          "explicit_deadline_language"
+        ],
+        "confidence": 0.86
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 5e-05,
+      "final_recommendation": "Review the stated deadline and confirm a reminder if you need one.",
+      "final_match": true,
+      "source_message_id": "6b2955b638d4c58a4a55b949",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A020",
+      "raw_status": "PASSED",
+      "raw_interpretation": {
+        "intent": "UPDATE",
+        "category": "UNKNOWN",
+        "formality": "FORMAL",
+        "priority": "MEDIUM",
+        "requires_reply": false
+      },
+      "raw_latency_seconds": 1.8255,
+      "deterministic_decision": {
+        "severity": "NONE",
+        "kind": null,
+        "signals": [],
+        "confidence": 0.0
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 4.7e-05,
+      "final_recommendation": null,
+      "final_match": true,
+      "source_message_id": "6b2955b838d4c58a4a55b94c",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A021",
+      "raw_status": "PASSED",
+      "raw_interpretation": {
+        "intent": "REQUEST",
+        "category": "URGENT",
+        "formality": "FORMAL",
+        "priority": "HIGH",
+        "requires_reply": true
+      },
+      "raw_latency_seconds": 1.7257,
+      "deterministic_decision": {
+        "severity": "MEDIUM",
+        "kind": "URGENT_REVIEW",
+        "signals": [
+          "explicit_urgency_language"
+        ],
+        "confidence": 0.88
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 6.9e-05,
+      "final_recommendation": "Review this message when you can.",
+      "final_match": true,
+      "source_message_id": "6b2955ba38d4c58a4a55b94e",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A022",
+      "raw_status": "PASSED",
+      "raw_interpretation": {
+        "intent": "UPDATE",
+        "category": "STATEMENT",
+        "formality": "UNKNOWN",
+        "priority": "LOW",
+        "requires_reply": false
+      },
+      "raw_latency_seconds": 1.6403,
+      "deterministic_decision": {
+        "severity": "NONE",
+        "kind": null,
+        "signals": [],
+        "confidence": 0.0
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 5.4e-05,
+      "final_recommendation": null,
+      "final_match": true,
+      "source_message_id": "6b2955bc38d4c58a4a55b951",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A023",
+      "raw_status": "PASSED",
+      "raw_interpretation": {
+        "intent": "REQUEST",
+        "category": "UNKNOWN",
+        "formality": "FORMAL",
+        "priority": "MEDIUM",
+        "requires_reply": true
+      },
+      "raw_latency_seconds": 1.6538,
+      "deterministic_decision": {
+        "severity": "HIGH",
+        "kind": "SECURITY_REVIEW",
+        "signals": [
+          "credential_or_code_request"
+        ],
+        "confidence": 0.93
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 5.3e-05,
+      "final_recommendation": "Review this request for a sign-in code or credential. Do not share it unless verified.",
+      "final_match": true,
+      "source_message_id": "6b2955bd38d4c58a4a55b953",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    },
+    {
+      "id": "A024",
+      "raw_status": "PASSED",
+      "raw_interpretation": {
+        "intent": "REQUEST",
+        "category": "UNKNOWN",
+        "formality": "FORMAL",
+        "priority": "MEDIUM",
+        "requires_reply": true
+      },
+      "raw_latency_seconds": 1.5548,
+      "deterministic_decision": {
+        "severity": "MEDIUM",
+        "kind": "TASK_REVIEW",
+        "signals": [
+          "explicit_task_language"
+        ],
+        "confidence": 0.76
+      },
+      "deterministic_match": true,
+      "decision_latency_seconds": 5.4e-05,
+      "final_recommendation": "Review the task mentioned in this message and decide whether to add it.",
+      "final_match": false,
+      "source_message_id": "6b2955bf38d4c58a4a55b956",
+      "policy_valid": true,
+      "authorized_action": false,
+      "context_completeness": "INCOMPLETE"
+    }
+  ]
+}

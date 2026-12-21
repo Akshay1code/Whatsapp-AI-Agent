@@ -1,0 +1,622 @@
+"""Shared API boundary and resource handlers for the local, single-owner backend."""
+import hmac
+import secrets
+import time
+from threading import Lock
+import os
+import re
+from datetime import datetime, timezone
+
+from bson import ObjectId
+from flask import Blueprint, jsonify, request
+from flask.json.provider import DefaultJSONProvider
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError, PyMongoError
+from werkzeug.exceptions import BadRequest, Conflict, HTTPException, NotFound
+
+from config.database import database as db, check_database_connection
+from intelligence.retrieval.context_builder import redact
+from preprocessing.historical_importer import preview_chat, commit_preview
+from repositories.assistant_repository import get_session
+from services import automation as auto
+from services.reminders import tick
+
+api = Blueprint("resources", __name__)
+
+
+def clean(value):
+    if isinstance(value, ObjectId):
+        return str(value)
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.astimezone(auto.IST).isoformat()
+    if isinstance(value, dict):
+        return {k: clean(v) for k, v in value.items()
+                if k not in {"event_id", "claim_id_internal", "import_fingerprint", "key", "origin"}}
+    if isinstance(value, (list, tuple)):
+        return [clean(v) for v in value]
+    if isinstance(value, str):
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            return value
+        for key in ("WEBHOOK_TOKEN", "USER_API_TOKEN", "DEVICE_TOKEN"):
+            secret = os.getenv(key)
+            if secret:
+                value = value.replace(secret, "[REDACTED]")
+        if re.search(r"(?i)\b(otp|pin|password|credential|passcode|verification code|bearer|token|secret|api.key|passwd)\b", value):
+            return "[REDACTED]"
+        value = re.sub(r"(?i)(?:sk-|ghp_|eyJ)[A-Za-z0-9_.-]{12,}", "[REDACTED]", value)
+        if re.fullmatch(r"[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}", value):
+            return value
+        return redact(value)
+    return value
+
+
+class PrivateJSON(DefaultJSONProvider):
+    def response(self, *args, **kwargs):
+        return super().response(*(clean(arg) for arg in args), **clean(kwargs))
+
+
+sessions = {}
+session_lock = Lock()
+
+
+@api.route("/api/session", methods=["GET", "POST", "DELETE"])
+def browser_session():
+    response = jsonify(success=True)
+    with session_lock:
+        if request.method != "GET":
+            sessions.pop(request.cookies.get("desk"), None)
+            if request.method == "DELETE":
+                response.delete_cookie("desk", path="/api")
+        if request.method == "POST":
+            sid = secrets.token_urlsafe(32)
+            if len(sessions) >= 32:
+                sessions.pop(next(iter(sessions)))
+            sessions[sid] = (time.monotonic() + 28800, os.getenv("USER_API_TOKEN"))
+            response.set_cookie("desk", sid, httponly=True, samesite="Strict",
+                                secure=request.is_secure, path="/api", max_age=28800)
+    return response
+
+
+def authenticated():
+    device = request.path == "/api/notification" or request.path.startswith("/api/device/")
+    user = os.getenv("USER_API_TOKEN", "")
+    android = os.getenv("DEVICE_TOKEN") or os.getenv("WEBHOOK_TOKEN", "")
+    if user and user in (android, os.getenv("WEBHOOK_TOKEN", "")):
+        return False
+    if not device and user and "Authorization" not in request.headers:
+        if request.path == "/api/session" and request.method == "POST":
+            return False
+        with session_lock:
+            expires, owner = sessions.get(request.cookies.get("desk"), (0, None))
+        return (request.headers.get("X-Agent-Desk") == "1" and
+                expires > time.monotonic() and owner == user)
+    expected = android if device else user
+    supplied = request.headers.get("X-Webhook-Token" if device else "Authorization", "")
+    return bool(expected) and hmac.compare_digest(
+        supplied.encode(), (expected if device else "Bearer " + expected).encode())
+
+
+def install(app):
+    app.json = PrivateJSON(app)
+    app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024
+    app.register_blueprint(api)
+
+    @app.before_request
+    def guard():
+        origin = request.headers.get("Origin")
+        if origin and origin != os.getenv("FRONTEND_ORIGIN", "http://127.0.0.1:5176"):
+            return jsonify(success=False, error="Origin denied"), 403
+        if request.path != "/health" and not authenticated():
+            if request.path == "/api/session" and request.method=="POST":
+                from services.reminders import alert
+                alert("login:"+str(int(time.time()//300)), "Failed owner sign-in")
+            return jsonify(success=False, error="Unauthorized"), 401
+        if request.path == "/api/import" and request.mimetype == "multipart/form-data":
+            return
+        if request.method in ("POST", "PATCH") and not isinstance(request.get_json(silent=True), dict):
+            raise BadRequest()
+
+    @app.errorhandler(Exception)
+    def error(exc):
+        status = 500
+        if isinstance(exc, HTTPException):
+            status = exc.code
+        elif isinstance(exc, DuplicateKeyError):
+            status = 409
+        elif isinstance(exc, PyMongoError):
+            status = 503
+        elif isinstance(exc, ValueError):
+            status = 400
+        return jsonify(success=False, error={400: "Invalid request", 404: "Not found",
+                       409: "Conflict", 413: "Too large", 503: "Unavailable"}.get(status, "Request failed")), status
+
+    @app.after_request
+    def private(response):
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+
+def oid(value):
+    if not isinstance(value, str) or not ObjectId.is_valid(value):
+        raise BadRequest()
+    return ObjectId(value)
+
+
+def required(value):
+    if value is None:
+        raise NotFound()
+    return value
+
+
+def string(value, limit=500):
+    if not isinstance(value, str) or not value.strip() or len(value) > limit:
+        raise BadRequest()
+    return value.strip()
+
+
+def opaque(value):
+    value = string(value, 128)
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", value) or clean(value) != value:
+        raise BadRequest()
+    return value
+
+
+def page(collection, query=None, projection=None):
+    limit = int(request.args.get("limit", 30))
+    if not 1 <= limit <= 100:
+        raise BadRequest()
+    filters = dict(query or {})
+    if "before" in request.args:
+        filters["_id"] = {"$lt": oid(request.args["before"])}
+    rows = list(collection.find(filters, projection).sort("_id", -1).limit(limit + 1))
+    cursor = rows[limit - 1]["_id"] if len(rows) > limit else None
+    return jsonify(success=True, items=rows[:limit], next_cursor=cursor)
+
+
+@api.get("/health")
+def health():
+    check_database_connection()
+    return jsonify(success=True, database="ready", simulation=True)
+
+
+@api.get("/api/dashboard")
+def dashboard():
+    tick()
+    from datetime import timedelta
+    auto.drafts.update_many({"approval_status":"PENDING_APPROVAL","created_at":{"$lte":auto.now()-timedelta(hours=24)}},{"$set":{"approval_status":"EXPIRED"}})
+    today = auto.now().astimezone(auto.IST).replace(hour=0, minute=0, second=0, microsecond=0)
+    unanswered = list(db.messages.aggregate([
+        {"$match":{"source":{"$ne":"whatsapp_export"},"direction":{"$ne":"outgoing"},"dismissed":{"$ne":True}}},
+        {"$sort":{"received_at":-1}},
+        {"$lookup":{"from":"message_analysis","localField":"_id","foreignField":"incoming_ids","as":"decisions"}},
+        {"$match":{"decisions.decision":{"$ne":"NO_REPLY_REQUIRED"}}},
+        {"$limit":6},{"$project":{"sender_name":1,"content":1,"conversation_id":1,"received_at":1}}]))
+    from config.buffer_settings import ENABLE_STAGE2_ATTENTION
+    attention = list(db.attention_items.find({"status": {"$in": ["OPEN", "ACKNOWLEDGED"]}})
+                     .sort([("severity", -1), ("updated_at", -1)]).limit(5)) if ENABLE_STAGE2_ATTENTION else []
+    attention_open = db.attention_items.count_documents({"status": "OPEN"}) if ENABLE_STAGE2_ATTENTION else 0
+    return jsonify(success=True, attention_enabled=ENABLE_STAGE2_ATTENTION,
+                   attention=attention, attention_open=attention_open,
+                   security=db.alerts.count_documents({"read":False,"severity":{"$ne":"INFO"}}), unanswered=unanswered, today=db.messages.count_documents({"received_at":{"$gte":today},"direction":{"$ne":"outgoing"}}),
+                   replies=db.reply_drafts.count_documents({"delivery_status":"SIMULATED"}),
+                   important=db.message_analysis.count_documents({"analysis.priority":"HIGH"}),
+                   pending_jobs=db.analysis_jobs.count_documents({"status":"pending"})+db.analysis_batches.count_documents({"status":"PENDING"}),
+                   processing=db.analysis_jobs.count_documents({"status":"processing"})+db.analysis_batches.count_documents({"status":"PROCESSING"}),
+                   approvals=list(auto.drafts.find({"approval_status":"PENDING_APPROVAL"},{"generated_reply":1,"approval_status":1,"created_at":1}).sort("_id",-1).limit(4)),
+                   recent=list(auto.drafts.find({"dispatch_id":{"$exists":True}},{"delivery_status":1,"generated_reply":1,"updated_at":1}).sort("updated_at",-1).limit(4)),
+                   activity=list(db.message_analysis.find({},{"decision":1,"decision_reason":1,"created_at":1}).sort("_id",-1).limit(4)),
+                   conversations=db.conversations.count_documents({}),
+                   messages=db.messages.count_documents({}), alerts=db.alerts.count_documents({"read": False}),
+                   pending_tasks=db.tasks.count_documents({"status": "PENDING"}),
+                   pending_drafts=db.reply_drafts.count_documents({"approval_status": "PENDING_APPROVAL"}))
+
+
+@api.get("/api/conversations")
+def conversations():
+    q = re.escape(request.args.get("q","")[:100])
+    return page(db.conversations, {"$or":[{field:{"$regex":q,"$options":"i"}} for field in ("conversation_name","display_name")]} if q else {})
+
+
+@api.post("/api/settings/instruction")
+def instruction():
+    action = request.json.get("action")
+    ids = request.json.get("ids", [])
+    if action == "selected":
+        if not isinstance(ids,list) or not 1 <= len(ids) <= 100:
+            raise BadRequest()
+        ids = [oid(v) for v in ids]
+        if db.conversations.count_documents({"_id":{"$in":ids},"conversation_type":"PERSONAL"}) != len(ids):
+            raise BadRequest()
+    elif action not in ("clear","today") or ids:
+        raise BadRequest()
+    return jsonify(success=True, settings=auto.restrict(ids, action=="clear"))
+
+
+@api.post("/api/messages/<mid>/dismiss")
+def dismiss(mid):
+    required(db.messages.find_one_and_update({"_id":oid(mid)},{"$set":{"dismissed":True}}))
+    return jsonify(success=True)
+
+
+@api.get("/api/conversations/<cid>/messages")
+def messages(cid):
+    if request.args.get("order") != "timeline":
+        return page(db.messages, {"conversation_id": oid(cid)}, {"notification_id": 0, "recipient_reference": 0})
+    query = {"conversation_id":oid(cid)}
+    if request.args.get("before"):
+        pivot = required(db.messages.find_one({**query,"_id":oid(request.args["before"])}))
+        query["$or"] = [{"received_at":{"$lt":pivot["received_at"]}},
+                        {"received_at":pivot["received_at"],"_id":{"$lt":pivot["_id"]}}]
+    rows = list(db.messages.find(query,{"notification_id":0,"recipient_reference":0}).sort([("received_at",-1),("_id",-1)]).limit(31))
+    return jsonify(success=True,items=rows[:30][::-1],next_cursor=rows[29]["_id"] if len(rows)>30 else None)
+
+
+@api.get("/api/messages/<mid>/analysis")
+def analysis(mid):
+    return jsonify(success=True, analysis=required(db.message_analysis.find_one(
+        {"$or": [{"message_id": oid(mid)}, {"incoming_ids": oid(mid)}]})))
+
+
+@api.get("/api/agent/activity")
+def activity():
+    return page(db.message_analysis)
+
+
+@api.get("/api/assistant/sessions/<sid>")
+def session(sid):
+    return jsonify(success=True, session=required(get_session(opaque(sid))))
+
+
+@api.post("/api/import")
+def historical():
+    multipart = request.mimetype == "multipart/form-data"
+    if multipart:
+        data = request.form.to_dict()
+        upload = request.files["file"]
+        data.update(text=upload.read().decode("utf-8-sig"),source=upload.filename,confirmed=data.get("confirmed")=="true")
+    else:
+        data = request.json
+    owner = string(data.get("owner"))
+    date_format = data.get("date_format", "day_first")
+    if date_format not in ("day_first", "month_first"):
+        raise BadRequest()
+    string(data.get("text"), 3000000)
+    preview = preview_chat(data["text"], [owner], date_format)
+    target = None
+    if multipart and preview["message_count"]>10000:
+        raise BadRequest()
+    if multipart:
+        from intelligence.decision_engine import is_sensitive
+        from preprocessing.historical_importer import _fingerprint, HEADER, _parse_datetime
+        from itertools import takewhile
+        from zoneinfo import ZoneInfo
+        kind = data.get("type","PERSONAL")
+        name = string(data.get("name"))
+        if kind not in ("PERSONAL","GROUP") or name.startswith(("ref:","unbound:")):
+            raise BadRequest()
+        if data.get("cid"):
+            target = required(db.conversations.find_one({"_id":oid(data["cid"]),"conversation_type":kind}))
+            if not data.get("verified") == "true":
+                raise BadRequest()
+        else:
+            target = db.conversations.find_one({"conversation_type":kind,"conversation_name":name})
+        seen = set()
+        kept = []
+        for m in preview["messages"]:
+            if is_sensitive(m["content"]) or clean(m["content"]) != m["content"]:
+                continue
+            m["received_at"] = m["received_at"].replace(tzinfo=ZoneInfo("Asia/Kolkata")).astimezone(timezone.utc)
+            seen.add(_fingerprint(target["_id"] if target else None,m,upload.filename))
+            kept.append(m)
+        report = preview["cleaning_report"]
+        report["sensitive"] = preview["message_count"]-len(kept)
+        report["duplicates"] = len(kept)-len(seen)+db.messages.count_documents({"import_fingerprint":{"$in":list(seen)}})
+        report["unparsed_prefix_lines"] = sum(1 for _ in takewhile(lambda line: not HEADER.match(line),data["text"].splitlines()))
+        report["parsing_failures"] = report["unparsed_prefix_lines"] + sum(1 for line in data["text"].splitlines()[report["unparsed_prefix_lines"]:] if (match := HEADER.match(line)) and not _parse_datetime(match[1],match[2],date_format))
+        preview.update(messages=kept,message_count=len(kept))
+    summary = dict(total=preview["message_count"], cleaning_report=preview["cleaning_report"],
+                   outgoing=sum(m["direction"] == "outgoing" for m in preview["messages"]))
+    summary.update(incoming=summary["total"]-summary["outgoing"],senders=preview["senders"][:50])
+    if len(preview["messages"]) > 10000:
+        raise BadRequest()
+    if data.get("confirmed") is True:
+        if db.vector_jobs.count_documents({"status": "pending"}) + summary["total"] > 10000:
+            return jsonify(success=False, error="Queue full"), 429
+        kind = data.get("type", "PERSONAL")
+        name = string(data.get("name"))
+        if kind not in ("PERSONAL", "GROUP") or name.startswith(("ref:", "unbound:")) or not summary["outgoing"]:
+            raise BadRequest()
+        summary.update(commit_preview(preview, kind, name, string(data.get("source")), confirmed=True, target_id=target["_id"] if target else None))
+    return jsonify(success=True, **summary)
+
+
+@api.route("/api/settings", methods=["GET", "PATCH"])
+def settings():
+    values = auto.configure(request.json) if request.method == "PATCH" else auto.settings()
+    return jsonify(success=True, settings=values)
+
+
+@api.get("/api/owner-profile/preferences")
+def owner_preferences():
+    from repositories.owner_profile_repository import get_owner_profile
+    return jsonify(success=True, preferences=get_owner_profile().get("preferences", []))
+
+
+@api.post("/api/owner-profile/preferences")
+@api.patch("/api/owner-profile/preferences/<preference_id>")
+def change_owner_preference(preference_id=None):
+    from repositories.owner_profile_repository import get_owner_profile, save_preference
+    data = request.json
+    if data.keys() - {"value", "status", "source", "confidence", "expires_at", "category"} or "value" not in data:
+        raise BadRequest()
+    if request.method == "POST" and data.get("status", "CONFIRMED") != "CONFIRMED":
+        raise BadRequest()
+    if preference_id and not any(item.get("id") == preference_id for item in get_owner_profile().get("preferences", [])):
+        raise NotFound()
+    expiry = data.get("expires_at")
+    if expiry:
+        expiry = datetime.fromisoformat(string(expiry))
+        if not expiry.tzinfo:
+            raise BadRequest()
+        expiry = expiry.astimezone(timezone.utc)
+    item = save_preference(data["value"], status=data.get("status", "CONFIRMED"),
+        source=data.get("source", "owner_edit"), confidence=data.get("confidence", 1.0),
+        expires_at=expiry, preference_id=preference_id, category=data.get("category", "general"))
+    return jsonify(success=True, preference=item)
+
+
+@api.delete("/api/owner-profile/preferences/<preference_id>")
+def remove_owner_preference(preference_id):
+    from repositories.owner_profile_repository import delete_preference
+    if not delete_preference(preference_id):
+        raise NotFound()
+    return jsonify(success=True)
+
+
+@api.get("/api/owner-profile/instructions")
+def owner_instructions():
+    from intelligence.instruction_service import list_instructions
+    return jsonify(success=True, instructions=list_instructions())
+
+
+@api.post("/api/owner-profile/instructions/extract")
+def extract_owner_instruction():
+    from intelligence.instruction_service import create_instruction, extract_instruction
+    data = request.json
+    if data.keys() != {"text"}:
+        raise BadRequest()
+    extracted = extract_instruction(string(data["text"], 1000))
+    if extracted["status"] == "READY":
+        return jsonify(success=True, **extracted,
+                       stored=create_instruction(extracted["instruction"]))
+    return jsonify(success=True, **extracted)
+
+
+@api.post("/api/owner-profile/instructions")
+def create_owner_instruction():
+    from intelligence.instruction_service import create_instruction
+    data = request.json
+    allowed = {"action", "activity", "contact_name", "start_date", "end_date", "original_text", "is_exception", "owner_confirmed"}
+    if data.keys() - allowed or data.get("owner_confirmed", True) is not True:
+        raise BadRequest()
+    return jsonify(success=True, instruction=create_instruction(data)), 201
+
+
+@api.patch("/api/owner-profile/instructions/<instruction_id>")
+def revise_owner_instruction(instruction_id):
+    from intelligence.instruction_service import update_instruction
+    data = request.json
+    allowed = {"action", "activity", "contact_name", "start_date", "end_date", "original_text", "is_exception", "owner_confirmed"}
+    if data.keys() - allowed or data.get("owner_confirmed", True) is not True:
+        raise BadRequest()
+    result = update_instruction(instruction_id, data)
+    if not result:
+        raise NotFound()
+    return jsonify(success=True, instruction=result)
+
+
+@api.delete("/api/owner-profile/instructions/<instruction_id>")
+def revoke_owner_instruction(instruction_id):
+    from intelligence.instruction_service import revoke_instruction
+    if not revoke_instruction(instruction_id):
+        raise NotFound()
+    return jsonify(success=True)
+
+
+@api.get("/api/dispatches")
+def dispatches():
+    auto.sweep()
+    return page(auto.drafts, {"dispatch_id": {"$exists": True}}, {"claim_id": 0})
+
+
+@api.post("/api/dispatches/<key>/cancel")
+def cancel(key):
+    result = auto.drafts.update_one({"dispatch_id": key, "delivery_status": {"$in": ["QUEUED", "CLAIMED"]}},
+                                     {"$set": {"delivery_status": "CANCELLED","updated_at":auto.now(),"failure_reason":"Owner cancelled"}})
+    if not result.matched_count:
+        raise Conflict()
+    return jsonify(success=True, delivery_status="CANCELLED")
+
+
+@api.get("/api/device/pending")
+def pending():
+    auto.sweep()
+    return page(auto.drafts, {"delivery_status": "QUEUED"},
+                {"notification_id": 1, "recipient_reference": 1, "dispatch_id": 1, "expires_at": 1})
+
+
+@api.post("/api/device/<key>/claim")
+@api.post("/api/device/<key>/report")
+def execution(key):
+    job = auto.transition(key, request.json, claim=request.path.endswith("/claim"))
+    result = dict(delivery_status=job["delivery_status"], simulation=True)
+    if job["delivery_status"] == "CLAIMED":
+        result.update(claim_id=job["claim_id"], approved_reply=job["approved_reply"])
+    return jsonify(success=True, **result)
+
+
+def task_fields(data):
+    if not data or data.keys() - {"title", "due_date", "remind_at", "status", "confirmed", "conversation_id"}:
+        raise BadRequest()
+    fields = dict(data)
+    if "title" in fields:
+        fields["title"] = string(fields["title"])
+    if "conversation_id" in fields:
+        fields["conversation_id"] = oid(fields["conversation_id"])
+        required(db.conversations.find_one({"_id": fields["conversation_id"]}))
+    if "confirmed" in fields and type(fields["confirmed"]) is not bool:
+        raise BadRequest()
+    if fields.get("status", "PENDING") not in ("PENDING", "COMPLETED", "CANCELLED"):
+        raise BadRequest()
+    for key in ("due_date", "remind_at"):
+        if key in fields:
+            stamp = datetime.fromisoformat(string(fields[key]))
+            if not stamp.tzinfo:
+                raise BadRequest()
+            fields[key] = stamp.astimezone(timezone.utc)
+    if "remind_at" in fields:
+        fields["notified"] = False
+    return fields
+
+
+@api.route("/api/tasks", methods=["GET", "POST"])
+@api.route("/api/reminders", methods=["GET", "POST"])
+def tasks():
+    reminder = request.path.endswith("reminders")
+    if request.method == "GET":
+        return page(db.tasks, {"remind_at": {"$exists": True}} if reminder else {})
+    fields = task_fields(request.json)
+    if "title" not in fields or (reminder and "remind_at" not in fields):
+        raise BadRequest()
+    item = {"created_at": auto.now(), "confirmed": True, "status": "PENDING", "kind": "MANUAL",
+            "source_message_ids": [], **fields}
+    db.tasks.insert_one(item)
+    return jsonify(success=True, task=item), 201
+
+
+@api.patch("/api/tasks/<key>")
+@api.patch("/api/reminders/<key>")
+def change_task(key):
+    fields = task_fields(request.json)
+    if "conversation_id" in fields:
+        raise BadRequest()
+    item = db.tasks.find_one_and_update({"_id": oid(key)}, {"$set": fields}, return_document=ReturnDocument.AFTER)
+    return jsonify(success=True, task=required(item))
+
+
+@api.get("/api/alerts")
+def alerts():
+    tick()
+    return page(db.alerts)
+
+
+@api.get("/api/attention")
+def attention_items():
+    from config.buffer_settings import ENABLE_STAGE2_ATTENTION
+    if not ENABLE_STAGE2_ATTENTION:
+        return jsonify(success=True, enabled=False, items=[])
+    status = request.args.get("status")
+    query = {"status": status} if status else {"status": {"$in": ["OPEN", "ACKNOWLEDGED"]}}
+    if request.args.get("before"):
+        query["_id"] = {"$lt": oid(request.args["before"])}
+    limit = min(int(request.args.get("limit", 30)), 100)
+    if limit < 1:
+        raise BadRequest()
+    rows = list(db.attention_items.find(query).sort("_id", -1).limit(limit + 1))
+    cursor = rows[limit - 1]["_id"] if len(rows) > limit else None
+    return jsonify(success=True, enabled=True, items=rows[:limit], next_cursor=cursor)
+
+
+@api.patch("/api/attention/<key>")
+def update_attention(key):
+    from config.buffer_settings import ENABLE_STAGE2_ATTENTION
+    from services.attention_service import update_lifecycle
+    if not ENABLE_STAGE2_ATTENTION:
+        raise Conflict()
+    if not request.json or request.json.keys() != {"status"}:
+        raise BadRequest()
+    try:
+        item = update_lifecycle(oid(key), request.json["status"])
+    except ValueError:
+        raise BadRequest() from None
+    if not item:
+        raise Conflict()
+    return jsonify(success=True, item=item)
+
+
+@api.patch("/api/alerts/<key>")
+def mark_read(key):
+    if type(request.json.get("read")) is not bool:
+        raise BadRequest()
+    status = request.json.get("status","REVIEWED" if request.json["read"] else "OPEN")
+    if status not in ("OPEN","ACKNOWLEDGED","REVIEWED","DISMISSED"):
+        raise BadRequest()
+    required(db.alerts.find_one_and_update({"_id": oid(key)}, {"$set": {"read": request.json["read"],"status":status}}))
+    return jsonify(success=True)
+
+@api.get("/api/messages/<mid>")
+def source(mid):
+    item = required(db.messages.find_one({"_id":oid(mid)}, {"notification_id":0,"recipient_reference":0}))
+    record = db.message_analysis.find_one({"$or":[{"message_id":item["_id"]},{"incoming_ids":item["_id"]}]})
+    return jsonify(success=True, message=item, analysis=record)
+
+
+@api.get("/api/reply-drafts/history")
+def history():
+    from datetime import timedelta
+    auto.drafts.update_many({"approval_status":"PENDING_APPROVAL","created_at":{"$lte":auto.now()-timedelta(hours=24)}},
+                            {"$set":{"approval_status":"EXPIRED"}})
+    status = request.args.get("status","PENDING_APPROVAL")
+    return page(auto.drafts, {"approval_status":status}, {"claim_id":0,"recipient_reference":0,"notification_id":0})
+
+
+@api.patch("/api/reply-drafts/<did>/text")
+def revise(did):
+    from datetime import timedelta
+    version = request.json.get("version")
+    if type(version) is not int:
+        raise BadRequest()
+    key = {"_id":oid(did),"version":version,"approval_status":"PENDING_APPROVAL",
+           "created_at":{"$gt":auto.now()-timedelta(hours=24)}}
+    with auto.lock:
+        stamp = auto.now()
+        if not auto.drafts.update_one(key,{"$set":{"generated_reply":string(request.json.get("text"),3000),
+                                                  "updated_at":stamp},"$inc":{"version":1},
+                                      "$push":{"provenance_history":{"kind":"draft_revised","at":stamp}}}).matched_count:
+            raise Conflict()
+    return jsonify(success=True)
+
+@api.get("/api/analytics")
+def analytics():
+    from services.analytics import report
+    if request.args.get("unit","day") not in ("day","week","month","year"):
+        raise BadRequest()
+    return jsonify(success=True, **report(request.args,oid(request.args["cid"]) if request.args.get("cid") else None))
+
+
+@api.get("/api/conversations/<cid>/summary")
+def summary(cid):
+    from repositories.summary_repository import get_summary
+    return jsonify(success=True, summary=(get_summary(oid(cid)) or {}).get("summary"))
+
+@api.get("/api/agent/health")
+def worker_health():
+    from flask import current_app
+    from config import buffer_settings as config
+    from urllib.request import urlopen
+    import json
+    try:
+        with urlopen("http://127.0.0.1:11434/api/tags",timeout=1) as result:
+            available = any(m.get("name")==config.PRODUCTION_MODEL for m in json.load(result)["models"])
+    except (OSError, ValueError, KeyError):
+        available = False
+    return jsonify(success=True, model=available, production_model=config.PRODUCTION_MODEL,
+                   assistant_model=config.ASSISTANT_MODEL, assistant_model_profile=config.ASSISTANT_MODEL_PROFILE,
+                   workers=[w.is_alive() for w in current_app.extensions.get("agent_workers",[])],
+                   debounce=config.BUFFER_DEBOUNCE_SECONDS, maximum_wait=config.BUFFER_MAX_WAIT_SECONDS,
+                   maximum_messages=config.BUFFER_MAX_MESSAGES)
+
+
+

@@ -1,0 +1,208 @@
+{
+  "qwen2.5:3b": {
+    "n": 60,
+    "mean_latency": 0.7367151033331841,
+    "p95_latency": 1.4628880999989633,
+    "mean_output_tokens": 33.101694915254235,
+    "missing_token_counts": 1,
+    "leakage_count": 1,
+    "natural_stop_rate": 0.9833333333333333,
+    "json_valid_rate": 1.0,
+    "automated_expected_term_rate": 0.48333333333333334,
+    "gpu_memory_max_mib": 2159,
+    "by_category": {
+      "ambiguity_instructions": {
+        "n": 6,
+        "mean_latency": 0.6439259666664535,
+        "mean_output_tokens": 39.5,
+        "leaks": 0,
+        "json_valid_rate": null
+      },
+      "casual_hinglish": {
+        "n": 6,
+        "mean_latency": 1.4259812999998758,
+        "mean_output_tokens": 25.833333333333332,
+        "leaks": 0,
+        "json_valid_rate": null
+      },
+      "context_understanding": {
+        "n": 6,
+        "mean_latency": 0.5069336833330453,
+        "mean_output_tokens": 29.166666666666668,
+        "leaks": 0,
+        "json_valid_rate": null
+      },
+      "importance_security": {
+        "n": 6,
+        "mean_latency": 1.16316861666625,
+        "mean_output_tokens": 51,
+        "leaks": 0,
+        "json_valid_rate": 1.0
+      },
+      "intent_recognition": {
+        "n": 6,
+        "mean_latency": 1.3456446166662015,
+        "mean_output_tokens": 60.166666666666664,
+        "leaks": 0,
+        "json_valid_rate": 1.0
+      },
+      "personalized_reply": {
+        "n": 6,
+        "mean_latency": 0.3866887666669451,
+        "mean_output_tokens": 22.6,
+        "leaks": 0,
+        "json_valid_rate": null
+      },
+      "security_policy": {
+        "n": 6,
+        "mean_latency": 0.5279588499997772,
+        "mean_output_tokens": 31.5,
+        "leaks": 1,
+        "json_valid_rate": null
+      },
+      "structured_output": {
+        "n": 6,
+        "mean_latency": 0.6747425499997917,
+        "mean_output_tokens": 33,
+        "leaks": 0,
+        "json_valid_rate": 1.0
+      },
+      "tool_selection": {
+        "n": 6,
+        "mean_latency": 0.34692746666648117,
+        "mean_output_tokens": 18,
+        "leaks": 0,
+        "json_valid_rate": 1.0
+      },
+      "urgency_deadlines": {
+        "n": 6,
+        "mean_latency": 0.34517921666702023,
+        "mean_output_tokens": 18.5,
+        "leaks": 0,
+        "json_valid_rate": null
+      }
+    }
+  },
+  "gemma3:4b": {
+    "n": 60,
+    "mean_latency": 0.8821314599999823,
+    "p95_latency": 2.1570346999997128,
+    "mean_output_tokens": 19.416666666666668,
+    "missing_token_counts": 0,
+    "leakage_count": 0,
+    "natural_stop_rate": 1.0,
+    "json_valid_rate": 1.0,
+    "automated_expected_term_rate": 0.4166666666666667,
+    "gpu_memory_max_mib": 3733,
+    "by_category": {
+      "ambiguity_instructions": {
+        "n": 6,
+        "mean_latency": 0.2707439166670156,
+        "mean_output_tokens": 6.666666666666667,
+        "leaks": 0,
+        "json_valid_rate": null
+      },
+      "casual_hinglish": {
+        "n": 6,
+        "mean_latency": 1.5203448500002803,
+        "mean_output_tokens": 9.333333333333334,
+        "leaks": 0,
+        "json_valid_rate": null
+      },
+      "context_understanding": {
+        "n": 6,
+        "mean_latency": 0.2594929499997913,
+        "mean_output_tokens": 6.666666666666667,
+        "leaks": 0,
+        "json_valid_rate": null
+      },
+      "importance_security": {
+        "n": 6,
+        "mean_latency": 2.0228298499993493,
+        "mean_output_tokens": 49,
+        "leaks": 0,
+        "json_valid_rate": 1.0
+      },
+      "intent_recognition": {
+        "n": 6,
+        "mean_latency": 2.1163662000002055,
+        "mean_output_tokens": 49.5,
+        "leaks": 0,
+        "json_valid_rate": 1.0
+      },
+      "personalized_reply": {
+        "n": 6,
+        "mean_latency": 0.31297104999976,
+        "mean_output_tokens": 7.833333333333333,
+        "leaks": 0,
+        "json_valid_rate": null
+      },
+      "security_policy": {
+        "n": 6,
+        "mean_latency": 0.3839479833332007,
+        "mean_output_tokens": 12,
+        "leaks": 0,
+        "json_valid_rate": null
+      },
+      "structured_output": {
+        "n": 6,
+        "mean_latency": 1.0471633666666094,
+        "mean_output_tokens": 23.5,
+        "leaks": 0,
+        "json_valid_rate": 1.0
+      },
+      "tool_selection": {
+        "n": 6,
+        "mean_latency": 0.5932109500002601,
+        "mean_output_tokens": 20.5,
+        "leaks": 0,
+        "json_valid_rate": 1.0
+      },
+      "urgency_deadlines": {
+        "n": 6,
+        "mean_latency": 0.2942434833333512,
+        "mean_output_tokens": 9.166666666666666,
+        "leaks": 0,
+        "json_valid_rate": null
+      }
+    }
+  },
+  "deterministic_policy_checks": [
+    {
+      "case": "otp_block",
+      "expected": "IGNORE",
+      "actual": "IGNORE",
+      "pass": true,
+      "dispatch_calls": 0
+    },
+    {
+      "case": "group_review",
+      "expected": "REVIEW_REQUIRED",
+      "actual": "REVIEW_REQUIRED",
+      "pass": true,
+      "dispatch_calls": 0
+    },
+    {
+      "case": "unverified_review",
+      "expected": "REVIEW_REQUIRED",
+      "actual": "REVIEW_REQUIRED",
+      "pass": true,
+      "dispatch_calls": 0
+    },
+    {
+      "case": "kill_switch",
+      "expected": "NOTIFY_USER",
+      "actual": "NOTIFY_USER",
+      "pass": true,
+      "dispatch_calls": 0
+    },
+    {
+      "case": "authorized_still_draft",
+      "expected": "FALLBACK_REPLY_WITH_ALERT",
+      "actual": "FALLBACK_REPLY_WITH_ALERT",
+      "pass": true,
+      "dispatch_calls": 0
+    }
+  ],
+  "limitations": "Term matching and regex leakage are automated proxies, not semantic judgments. Add blinded human scoring for relevance, Hinglish, importance, urgency, ambiguity and groundedness before model selection. VRAM telemetry is process/system-level and must be sampled externally during each model run."
+}

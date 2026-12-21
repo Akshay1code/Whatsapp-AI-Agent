@@ -1,0 +1,204 @@
+.layout {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+}
+nav {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 28px 12px;
+  background: #ffffffaa;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  overflow: auto;
+}
+nav strong {
+  padding: 8px 14px 24px;
+  font-size: 20px;
+}
+nav a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  color: var(--secondary);
+  font-weight: 500;
+}
+nav .active {
+  background: var(--ink);
+  color: white;
+}
+nav button {
+  margin-top: auto;
+}
+.layout main {
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.metrics,
+.columns {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+.columns {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.dashboard-columns {
+  display: block;
+  column-count: 2;
+  column-gap: 16px;
+}
+.dashboard-columns > section {
+  break-inside: avoid;
+  margin-bottom: 16px;
+}
+.metrics > div {
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: var(--small);
+}
+article,
+.panel {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin-top: 12px;
+}
+article button,
+.panel button {
+  justify-self: start;
+  white-space: normal;
+}
+button:disabled {
+  opacity: 0.5;
+}
+.panel :is(input, select, textarea),
+article :is(input, textarea, select),
+.inset input {
+  padding: 10px;
+  background: white;
+  border-radius: 10px;
+  min-width: 0;
+  max-width: 100%;
+  box-shadow: var(--inset);
+}
+.panel label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.panel input[type="checkbox"] {
+  flex: none;
+}
+.panel h2 {
+  margin-top: 10px;
+}
+article a,
+.columns h3 a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.card {
+  min-width: 0;
+}
+.layout .hero {
+  overflow: hidden;
+}
+.layout .hero form {
+  overflow: hidden;
+}
+@media (max-width: 900px) {
+  .layout {
+    display: block;
+  }
+  nav {
+    flex-direction: row;
+    height: auto;
+    padding: 8px;
+    z-index: 10;
+    background: #f6f7f9;
+    white-space: nowrap;
+  }
+  nav strong {
+    display: none;
+  }
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dashboard-columns {
+    column-count: 1;
+  }
+}
+.layout .quick {
+  right: 24px;
+  left: auto;
+  transform: none;
+}
+.layout .quick button {
+  height: 48px;
+}
+.panel select {
+  width: 100%;
+}
+.panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+.panel form input {
+  width: 100%;
+}
+.panel form input[type="checkbox"] {
+  width: auto;
+}
+.layout nav a:hover {
+  box-shadow: var(--small);
+}
+.layout .hero .stage {
+  margin-bottom: 8px;
+}
+.conceal article p,
+.conceal article textarea {
+  filter: blur(6px);
+}
+.conceal article:hover p,
+.conceal article textarea:focus {
+  filter: none;
+}
+.layout .hero .suggestions button {
+  min-height: 36px;
+  padding: 0 16px;
+}
+.layout nav a:focus-visible {
+  outline-offset: -2px;
+}
+.layout h1 {
+  line-height: 1.2;
+  margin: 0;
+}
+.layout .panel button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.layout article {
+  font-size: 13px;
+  line-height: 1.6;
+}
+.layout .inset p {
+  color: var(--secondary);
+}
+.layout article textarea {
+  background: white;
+}
+.layout summary {
+  cursor: pointer;
+}

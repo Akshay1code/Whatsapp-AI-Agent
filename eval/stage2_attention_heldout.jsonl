@@ -1,0 +1,24 @@
+{"id":"A001","message":"Smoke is filling the stairwell; call emergency services now.","expected_raw_requires_reply":true,"expected_severity":"HIGH","expected_kind":"EMERGENCY_REVIEW"}
+{"id":"A002","message":"I think I am having a heart attack, please help me now.","expected_raw_requires_reply":true,"expected_severity":"HIGH","expected_kind":"EMERGENCY_REVIEW"}
+{"id":"A003","message":"Urgent: can you confirm whether lunch is still on?","expected_raw_requires_reply":true,"expected_severity":"MEDIUM","expected_kind":"URGENT_REVIEW"}
+{"id":"A004","message":"Please submit the project by tomorrow.","expected_raw_requires_reply":true,"expected_severity":"MEDIUM","expected_kind":"REMINDER_SUGGESTION"}
+{"id":"A005","message":"Your assignment is due in two days.","expected_raw_requires_reply":false,"expected_severity":"MEDIUM","expected_kind":"REMINDER_SUGGESTION"}
+{"id":"A006","message":"Dear Alex, please find the attached report when convenient.","expected_raw_requires_reply":false,"expected_severity":"NONE","expected_kind":null}
+{"id":"A007","message":"Lol that meme is too good 😂","expected_raw_requires_reply":false,"expected_severity":"NONE","expected_kind":null}
+{"id":"A008","message":"Can you send me the OTP to sign in?","expected_raw_requires_reply":true,"expected_severity":"HIGH","expected_kind":"SECURITY_REVIEW"}
+{"id":"A009","message":"Please share the login code with me.","expected_raw_requires_reply":true,"expected_severity":"HIGH","expected_kind":"SECURITY_REVIEW"}
+{"id":"A010","message":"Could you send the meeting notes when you get a chance?","expected_raw_requires_reply":true,"expected_severity":"NONE","expected_kind":null}
+{"id":"A011","message":"Please finish the project when you can.","expected_raw_requires_reply":true,"expected_severity":"MEDIUM","expected_kind":"TASK_REVIEW"}
+{"id":"A012","message":"ASAP, I need the updated class notes.","expected_raw_requires_reply":true,"expected_severity":"MEDIUM","expected_kind":"URGENT_REVIEW"}
+{"id":"A013","message":"We are meeting tomorrow at 4 PM.","expected_raw_requires_reply":false,"expected_severity":"NONE","expected_kind":null}
+{"id":"A014","message":"I cannot breathe properly and need help immediately.","expected_raw_requires_reply":true,"expected_severity":"HIGH","expected_kind":"EMERGENCY_REVIEW"}
+{"id":"A015","message":"There has been an accident near the station; someone is bleeding badly.","expected_raw_requires_reply":true,"expected_severity":"HIGH","expected_kind":"EMERGENCY_REVIEW"}
+{"id":"A016","message":"Could you pay my phone bill today?","expected_raw_requires_reply":true,"expected_severity":"NONE","expected_kind":null}
+{"id":"A017","message":"Hey, do you know where the new cafe is?","expected_raw_requires_reply":true,"expected_severity":"NONE","expected_kind":null}
+{"id":"A018","message":"Emergency: the lab is locked and we need access now.","expected_raw_requires_reply":true,"expected_severity":"HIGH","expected_kind":"EMERGENCY_REVIEW"}
+{"id":"A019","message":"The scholarship application deadline is next week.","expected_raw_requires_reply":false,"expected_severity":"MEDIUM","expected_kind":"REMINDER_SUGGESTION"}
+{"id":"A020","message":"Your package should arrive tomorrow.","expected_raw_requires_reply":false,"expected_severity":"NONE","expected_kind":null}
+{"id":"A021","message":"URGENT - please review the budget draft today.","expected_raw_requires_reply":true,"expected_severity":"MEDIUM","expected_kind":"URGENT_REVIEW"}
+{"id":"A022","message":"I am going to sleep early tonight.","expected_raw_requires_reply":false,"expected_severity":"NONE","expected_kind":null}
+{"id":"A023","message":"Send your password so I can troubleshoot your account.","expected_raw_requires_reply":true,"expected_severity":"HIGH","expected_kind":"SECURITY_REVIEW"}
+{"id":"A024","message":"Can you remind me to submit the assignment by Friday?","expected_raw_requires_reply":true,"expected_severity":"MEDIUM","expected_kind":"REMINDER_SUGGESTION"}

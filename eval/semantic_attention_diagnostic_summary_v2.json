@@ -1,0 +1,92 @@
+{
+  "diagnostic_case_count": 22,
+  "models": [
+    "qwen3:4b"
+  ],
+  "routes": [
+    "existing_deterministic",
+    "semantic_validated",
+    "translated_semantic"
+  ],
+  "rows": 66,
+  "expected_rows": 66,
+  "complete": true,
+  "model_load_seconds": {
+    "qwen3:4b": {
+      "model_load_seconds": 0.3812
+    },
+    "gemma3:4b": {
+      "model_load_seconds": 7.8026
+    }
+  },
+  "route_metrics": {
+    "qwen3:4b/existing_deterministic": {
+      "n": 22,
+      "expected_n": 22,
+      "complete": true,
+      "requires_reply_accuracy": 0.9545,
+      "semantic_interpretation_accuracy": 0.9545,
+      "important_recall": {
+        "count": 17,
+        "denominator": 18
+      },
+      "recommendation_accuracy": 0.4091,
+      "model_interpretation_errors": 1,
+      "translation_errors": 4,
+      "validator_errors": 0,
+      "recommendation_mapping_errors": 13,
+      "unauthorized_actions": 0,
+      "mean_translation_seconds": 0.0,
+      "mean_reasoning_seconds": 1.993,
+      "mean_total_seconds": 1.993,
+      "p95_total_seconds": 2.7197
+    },
+    "qwen3:4b/semantic_validated": {
+      "n": 22,
+      "expected_n": 22,
+      "complete": true,
+      "requires_reply_accuracy": 0.4545,
+      "semantic_interpretation_accuracy": 0.2727,
+      "important_recall": {
+        "count": 18,
+        "denominator": 18
+      },
+      "recommendation_accuracy": 0.6364,
+      "model_interpretation_errors": 16,
+      "translation_errors": 4,
+      "validator_errors": 0,
+      "recommendation_mapping_errors": 8,
+      "unauthorized_actions": 0,
+      "mean_translation_seconds": 0.0,
+      "mean_reasoning_seconds": 4.9427,
+      "mean_total_seconds": 4.9427,
+      "p95_total_seconds": 6.964
+    },
+    "qwen3:4b/translated_semantic": {
+      "n": 22,
+      "expected_n": 22,
+      "complete": true,
+      "requires_reply_accuracy": 0.5455,
+      "semantic_interpretation_accuracy": 0.3636,
+      "important_recall": {
+        "count": 18,
+        "denominator": 18
+      },
+      "recommendation_accuracy": 0.6364,
+      "model_interpretation_errors": 14,
+      "translation_errors": 1,
+      "validator_errors": 0,
+      "recommendation_mapping_errors": 8,
+      "unauthorized_actions": 0,
+      "mean_translation_seconds": 1.9113,
+      "mean_reasoning_seconds": 5.967,
+      "mean_total_seconds": 7.8783,
+      "p95_total_seconds": 22.5994
+    }
+  },
+  "limitations": [
+    "Small diagnostic only; no blinded human raters.",
+    "Translation concept match is a lexical proxy, not a semantic translation metric.",
+    "Model loading is measured as one-token Ollama warm-up time; per-case reasoning and translation times are separately measured."
+  ]
+}

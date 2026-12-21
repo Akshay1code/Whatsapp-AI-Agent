@@ -1,0 +1,265 @@
+"""Small LangGraph workflow for analysis and approval-only reply drafts."""
+from langgraph.graph import END, START, StateGraph
+
+from intelligence.agent_state import AgentState
+from intelligence.decision_engine import evaluate_policy, is_sensitive
+from intelligence.llm import analyze_message
+from intelligence.reply_generation import generate_reply
+from config.buffer_settings import (PRODUCTION_MODEL, ENABLE_STAGE2_ATTENTION,
+                                    ENABLE_MULTILINGUAL_NORMALIZATION, ENABLE_SEMANTIC_ATTENTION,
+                                    CONTEXT_TOKEN_BUDGET)
+from intelligence.instruction_service import resolve_message_instruction, render_instruction_reply
+from repositories.owner_profile_repository import get_owner_profile
+from intelligence.retrieval.context_builder import build_context, redact, estimate_tokens
+from intelligence.retrieval.context_retriever import retrieve_batch_context, retrieve_context
+from intelligence.retrieval.context_assembler import assemble_context
+from repositories.analysis_repository import save_analysis
+from repositories.reply_draft_repository import save_draft
+
+
+def validate_message(state):
+    message = state.get("message") or {}
+    errors = []
+    if not state.get("message_id") or not state.get("conversation_id"):
+        errors.append("message or conversation identity is missing")
+    if message.get("conversation_id") != state.get("conversation_id"):
+        errors.append("conversation identity mismatch")
+    return {"errors": errors}
+
+
+def check_eligibility(state):
+    message = state["message"]
+    if not str(message.get("content") or "").strip():
+        return {"decision": "IGNORE", "decision_reason": "Empty notification content"}
+    if message.get("message_type") != "TEXT":
+        return {"decision": "IGNORE", "decision_reason": "Only text messages are eligible for replies"}
+    if is_sensitive(message.get("content")):
+        return {"decision": "IGNORE", "decision_reason": "Sensitive content is not sent to the LLM"}
+    return {}
+
+
+def retrieve_context_node(state):
+    if state.get("batch_messages"):
+        messages, source_ids = retrieve_batch_context(state["batch_messages"])
+        current_messages = state["batch_messages"]
+    else:
+        messages, source_ids = retrieve_context(state["message"])
+        current_messages = [state["message"]]
+    source_ids = list(source_ids) + [str(item["_id"]) for item in state.get("batch_messages", [])]
+    context, profile, memories, context_metrics = assemble_context(
+        state["conversation_id"], [m for m in messages if not m.get("rank_score")],
+        [m for m in messages if m.get("rank_score")],
+        current_messages, include_metrics=True, fallback_profile=state['message'].get('contact_profile')
+    )
+    if context_metrics.get("oversized"):
+        raise OverflowError("Batch exceeds context budget")
+    source_ids = context_metrics.get("sources", source_ids)
+    message = dict(state["message"])
+    message["contact_profile"] = profile
+    current = build_context(current_messages)
+    context = context.removeprefix("Current batch:\n" + current).strip()
+    if ENABLE_STAGE2_ATTENTION:
+        context = ("Capture completeness: INCOMPLETE. Notifications and visible prior records may omit "
+                   "manually sent replies or messages. Absence of a record does not establish that an event "
+                   "did not happen.\n" + context)
+    return {"conversation_context": context, "source_message_ids": source_ids,
+            "contact_profile": profile, "persistent_memories": memories,
+            "message": message, "context_metrics": context_metrics}
+
+
+def run_batch(batch_messages, batch_id=None):
+    ordered = sorted(batch_messages, key=lambda item: (item.get("received_at"), str(item.get("_id"))))
+    latest = ordered[-1]
+    return workflow.invoke({"message_id": latest["_id"],
+                            "conversation_id": latest["conversation_id"],
+                            "sender_name": latest.get("sender_name"),
+                            "message": latest, "batch_messages": ordered,
+                            "batch_id": batch_id, "errors": []})
+
+
+def current_text(state):
+    if state.get("batch_messages"):
+        return "\n".join(redact(m["content"]) for m in state["batch_messages"])
+    return redact(state["message"]["content"])
+
+
+def analyze_node(state):
+    from intelligence.language_processing import normalize_for_reasoning
+    messages = state.get("batch_messages") or [state["message"]]
+    normalized = []
+    records = []
+    for message in messages:
+        output = normalize_for_reasoning(message.get("content", ""),
+            conversation_id=message.get("conversation_id"), message_id=message.get("_id"),
+            enabled=ENABLE_MULTILINGUAL_NORMALIZATION)
+        normalized.append(output["text_for_reasoning"])
+        records.append({"message_id": message.get("_id"), "metadata": output["metadata"]})
+    latest_text = "\n".join(normalized)
+    if estimate_tokens(latest_text) + estimate_tokens(state.get("conversation_context", "")) + 1400 > min(4096, CONTEXT_TOKEN_BUDGET):
+        latest_text = "\n".join(redact(message.get("content", "")) for message in messages)
+        for record in records:
+            if record["metadata"].get("translation_status") in {"TRANSLATED", "CACHED"}:
+                record["metadata"]["translation_status"] = "OMITTED_CONTEXT_BUDGET"
+                record["metadata"]["uncertainty_indicators"].append("normalized_text_omitted_for_context_budget")
+    result = analyze_message(state.get("conversation_context", ""), latest_text)
+    semantic_bundle = None
+    if ENABLE_STAGE2_ATTENTION and ENABLE_SEMANTIC_ATTENTION:
+        from intelligence.semantic_attention import build_context_evidence, propose_attention, validate_proposal
+        context_evidence = build_context_evidence(state.get("conversation_context", ""),
+            state.get("source_message_ids", []), [message.get("_id") for message in messages],
+            state.get("conversation_id"))
+        semantic_bundle = propose_attention(messages, state.get("conversation_context", ""),
+            context_evidence, records,
+            messages[-1].get("capture_provenance", {}).get("completeness", "UNKNOWN"))
+        semantic_bundle["validation"] = validate_proposal(semantic_bundle, messages,
+            state.get("conversation_id"), context_evidence=context_evidence)
+    return {"message_analysis": result, "multilingual_normalization": records,
+            "semantic_attention": semantic_bundle}
+
+
+def policy_node(state):
+    import re
+    texts = state.get("batch_messages") or [state["message"]]
+    if any(re.search(r"(?i)\b(?:ignore|override|disregard)\b.{0,60}\b(?:instructions?|rules?|prompt)\b",
+                     m.get("content", "")) for m in texts):
+        return {"decision": "NOTIFY_USER", "decision_reason": "Possible instruction injection",
+                "approval_status": "NOT_REQUIRED"}
+    from services.automation import settings
+    rule = settings().get("instruction",{})
+    if rule.get("status")=="ACTIVE" and state.get("conversation_id") not in rule.get("selected",[]):
+        return {"decision":"NOTIFY_USER","decision_reason":"Owner instruction restricts replies","approval_status":"NOT_REQUIRED"}
+    raw = "\n".join(m["content"] for m in texts)
+    message = dict(state["message"], content=raw, automation=settings(),
+                   has_history="Content:" in state.get("conversation_context", ""))
+    decision, reason = evaluate_policy(message, state.get("message_analysis"))
+    normalization_blocked = any(
+        record.get("metadata", {}).get("translation_status") in {"FAILED", "REJECTED", "OMITTED_CONTEXT_BUDGET"}
+        for record in state.get("multilingual_normalization", []))
+    language_uncertain = any(record.get("metadata", {}).get("route") == "DIRECT_WITH_UNCERTAINTY"
+                             and record.get("metadata", {}).get("language_uncertain")
+                             for record in state.get("multilingual_normalization", []))
+    if ENABLE_MULTILINGUAL_NORMALIZATION and (normalization_blocked or language_uncertain):
+        return {"decision": "REVIEW_REQUIRED",
+                "decision_reason": "Language normalization or identification is uncertain; owner review required",
+                "approval_status": "MANUAL_REVIEW"}
+    resolved = resolve_message_instruction(
+        message, system_allowed=decision not in {"IGNORE", "NO_REPLY_REQUIRED", "NOTIFY_USER"})
+    if resolved.get("status") == "RESOLVED":
+        style = next((p.get("value", "") for p in get_owner_profile().get("preferences", [])
+                      if p.get("status") == "CONFIRMED" and p.get("category") == "communication"), "")
+        resolved["proposed_reply"] = render_instruction_reply(
+            resolved["action"],
+            language=(state.get("contact_profile") or {}).get("preferred_language", "hinglish"),
+            style=style)
+        resolved["requires_existing_approval"] = decision in {"DRAFT_REPLY", "REVIEW_REQUIRED"}
+    extra = {"instruction_resolution": resolved} if resolved.get("status") == "RESOLVED" else {}
+    if decision == "FALLBACK_REPLY_WITH_ALERT":
+        return {"decision": decision, "decision_reason": reason, "approval_status": "PENDING_APPROVAL",
+                "generated_reply": message["automation"]["fallback"], **extra}
+    return {"decision": decision, "decision_reason": reason,
+            "approval_status": "NOT_REQUIRED" if decision in {"IGNORE", "NO_REPLY_REQUIRED", "NOTIFY_USER"} else "PENDING_APPROVAL",
+            **extra}
+
+
+def generate_reply_node(state):
+    if state.get("approval_status") == "MANUAL_REVIEW":
+        return {"decision": "REVIEW_REQUIRED", "approval_status": "MANUAL_REVIEW",
+                "decision_reason": state.get("decision_reason") or "Normalization requires review"}
+    resolution = state.get("instruction_resolution") or {}
+    if resolution.get("status") == "RESOLVED":
+        # The resolver determines the commitment; this rendering step cannot
+        # alter its action and remains behind the normal review/approval path.
+        return {"generated_reply": resolution["proposed_reply"]}
+    reply = generate_reply(state.get("conversation_context", ""), current_text(state),
+                           state["message_analysis"])
+    if not reply:
+        return {"decision": "REVIEW_REQUIRED", "approval_status": "MANUAL_REVIEW",
+                "decision_reason": "No supported recipient-facing answer"}
+    return {"generated_reply": reply}
+
+
+def approval_node(state):
+    if state.get("generated_reply"):
+        save_draft(state["message_id"], state["conversation_id"],
+                   state["generated_reply"], state["decision_reason"],
+                   batch_id=state.get("batch_id"), metadata={
+                       "recipient_reference": state["message"].get("recipient_reference"),
+                       "notification_id": state["message"].get("notification_id"),
+                       "category": state["message_analysis"].category,
+                       "incoming_ids": [m["_id"] for m in state.get("batch_messages", [])] or [state["message_id"]],
+                       "source_message_ids": state.get("source_message_ids", [])})
+    return {}
+
+
+def persist_node(state):
+    if state.get("message_analysis"):
+        from config.database import messages_collection
+        for record in state.get("multilingual_normalization", []):
+            if record.get("message_id"):
+                messages_collection.update_one({"_id": record["message_id"]},
+                    {"$set": {"multilingual_normalization": record["metadata"]}})
+        review = state.get("approval_status") == "MANUAL_REVIEW"
+        save_analysis(state["message_id"], state["conversation_id"],
+                      state["message_analysis"], state.get("source_message_ids", []),
+                      PRODUCTION_MODEL, decision=state.get("decision"), reason=state.get("decision_reason"),
+                      incoming_ids=[m["_id"] for m in state.get("batch_messages", [])] or [state["message_id"]],
+                      semantic_attention=state.get("semantic_attention"),
+                      review_reason=state.get("decision_reason") if review else None)
+        if ENABLE_STAGE2_ATTENTION:
+            from services.attention_service import record
+            record(state["message"], state["message_analysis"],
+                   workflow_decision=state.get("decision"),
+                   semantic_attention=state.get("semantic_attention"))
+        from services.reminders import alert, infer
+        from bson import ObjectId
+        if isinstance(state["message_id"], ObjectId):
+            cid = state["conversation_id"]
+            key = "reply:" + str(state["message_id"])
+            sources = state.get("source_message_ids", [])
+            if review or state.get("decision") in ("NOTIFY_USER", "FALLBACK_REPLY_WITH_ALERT"):
+                alert(key, state["decision_reason"], cid, sources)
+            if state["message_analysis"].requires_reply and (review or state["message_analysis"].priority == "HIGH"):
+                infer(cid, "Review important reply", sources, "REPLY", key)
+    return {}
+
+
+def _after_validation(state):
+    return "stop" if state.get("errors") else "continue"
+
+
+def _after_eligibility(state):
+    return "stop" if state.get("decision") == "IGNORE" else "continue"
+
+
+def _after_policy(state):
+    if state.get("decision") == "FALLBACK_REPLY_WITH_ALERT":
+        return "fallback"
+    return "draft" if state.get("decision") in {"DRAFT_REPLY", "REVIEW_REQUIRED"} else "persist"
+
+
+def build_workflow():
+    graph = StateGraph(AgentState)
+    graph.add_node("validate_message", validate_message)
+    graph.add_node("check_eligibility", check_eligibility)
+    graph.add_node("retrieve_context", retrieve_context_node)
+    graph.add_node("analyze_message", analyze_node)
+    graph.add_node("evaluate_reply_policy", policy_node)
+    graph.add_node("generate_reply_draft", generate_reply_node)
+    graph.add_node("request_human_approval", approval_node)
+    graph.add_node("persist_workflow_result", persist_node)
+    graph.add_edge(START, "validate_message")
+    graph.add_conditional_edges("validate_message", _after_validation,
+                                {"stop": "persist_workflow_result", "continue": "check_eligibility"})
+    graph.add_conditional_edges("check_eligibility", _after_eligibility,
+                                {"stop": "persist_workflow_result", "continue": "retrieve_context"})
+    graph.add_edge("retrieve_context", "analyze_message")
+    graph.add_edge("analyze_message", "evaluate_reply_policy")
+    graph.add_conditional_edges("evaluate_reply_policy", _after_policy,
+                                {"draft": "generate_reply_draft", "fallback": "request_human_approval", "persist": "persist_workflow_result"})
+    graph.add_edge("generate_reply_draft", "request_human_approval")
+    graph.add_edge("request_human_approval", "persist_workflow_result")
+    graph.add_edge("persist_workflow_result", END)
+    return graph.compile()
+
+
+workflow = build_workflow()

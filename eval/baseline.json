@@ -1,0 +1,40 @@
+{
+  "scope": "Native Ollama inference probe only; NOT the full workflow benchmark",
+  "model": "qwen3:4b",
+  "think": false,
+  "cases": [
+    {
+      "query": "Hiiii",
+      "seconds": 9.240145599999778,
+      "ttft_seconds": 4.510652099999788,
+      "input_tokens": 13,
+      "output_tokens": 256,
+      "llm_calls": 1,
+      "tool_calls": 0,
+      "reasoning_leak_detected": true,
+      "done_reason": "length"
+    },
+    {
+      "query": "Thanks bhai",
+      "seconds": 4.747644599999603,
+      "ttft_seconds": 0.05137179999974251,
+      "input_tokens": 13,
+      "output_tokens": 256,
+      "llm_calls": 1,
+      "tool_calls": 0,
+      "reasoning_leak_detected": true,
+      "done_reason": "length"
+    },
+    {
+      "query": "What is RAG?",
+      "seconds": 4.739059199999701,
+      "ttft_seconds": 0.0464164999998502,
+      "input_tokens": 15,
+      "output_tokens": 256,
+      "llm_calls": 1,
+      "tool_calls": 0,
+      "reasoning_leak_detected": true,
+      "done_reason": "length"
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+BUFFER_DEBOUNCE_SECONDS = float(os.getenv("BUFFER_DEBOUNCE_SECONDS", "5"))
+BUFFER_MAX_WAIT_SECONDS = float(os.getenv("BUFFER_MAX_WAIT_SECONDS", "20"))
+BUFFER_MAX_MESSAGES = int(os.getenv("BUFFER_MAX_MESSAGES", "15"))
+LLM_MAX_CONCURRENCY = int(os.getenv("LLM_MAX_CONCURRENCY", "1"))
+CONTEXT_TOKEN_BUDGET = int(os.getenv("CONTEXT_TOKEN_BUDGET", "4096"))
+CONTEXT_SYSTEM_RESERVE = int(os.getenv("CONTEXT_SYSTEM_RESERVE", "1400"))
+CONTEXT_OUTPUT_RESERVE = int(os.getenv("CONTEXT_OUTPUT_RESERVE", "500"))
+if not 0 < CONTEXT_OUTPUT_RESERVE < min(4096, CONTEXT_TOKEN_BUDGET):
+    raise ValueError("Invalid output reserve")
+ENABLE_QUERY_REWRITE = os.getenv("ENABLE_QUERY_REWRITE", "true").lower() == "true"
+VECTOR_DISTANCE_THRESHOLD = float(os.getenv("VECTOR_DISTANCE_THRESHOLD", "0.75"))
+SUMMARY_INTERVAL_SECONDS = int(os.getenv("SUMMARY_INTERVAL_SECONDS", "3600"))
+PRODUCTION_MODEL = os.getenv("PRODUCTION_MODEL", "qwen3:4b")
+DEVELOPMENT_MODEL = os.getenv("DEVELOPMENT_MODEL", "qwen2.5:3b")
+ALTERNATIVE_MODEL = os.getenv("ALTERNATIVE_MODEL", "gemma3:4b")
+ASSISTANT_MODEL_PROFILE = os.getenv("ASSISTANT_MODEL_PROFILE", "development").lower()
+if ASSISTANT_MODEL_PROFILE not in {"development", "production", "alternative"}:
+    raise ValueError("ASSISTANT_MODEL_PROFILE must be development, production, or alternative")
+ASSISTANT_MODEL = {
+    "development": DEVELOPMENT_MODEL,
+    "production": PRODUCTION_MODEL,
+    "alternative": ALTERNATIVE_MODEL,
+}[ASSISTANT_MODEL_PROFILE]
+ENABLE_OWNER_CONTEXT = os.getenv("ENABLE_OWNER_CONTEXT", "false").lower() == "true"
+ENABLE_STAGE2_ATTENTION = os.getenv("ENABLE_STAGE2_ATTENTION", "false").lower() == "true"
+ENABLE_MULTILINGUAL_NORMALIZATION = os.getenv("ENABLE_MULTILINGUAL_NORMALIZATION", "false").lower() == "true"
+ENABLE_SEMANTIC_ATTENTION = os.getenv("ENABLE_SEMANTIC_ATTENTION", "false").lower() == "true"
+MULTILINGUAL_NORMALIZATION_MODEL = os.getenv("MULTILINGUAL_NORMALIZATION_MODEL", ALTERNATIVE_MODEL)
+MULTILINGUAL_TRANSLATION_BACKEND = os.getenv("MULTILINGUAL_TRANSLATION_BACKEND", "ollama").lower()
+if MULTILINGUAL_TRANSLATION_BACKEND not in {"ollama", "marian_cpu"}:
+    raise ValueError("MULTILINGUAL_TRANSLATION_BACKEND must be ollama or marian_cpu")
+MULTILINGUAL_NORMALIZATION_MODEL_VERSION = os.getenv("MULTILINGUAL_NORMALIZATION_MODEL_VERSION", "ollama-local-v1")

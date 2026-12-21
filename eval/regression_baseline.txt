@@ -1,0 +1,9 @@
+Step 0 complete regression baseline
+Date: 2026-12-20
+Command: backend\venv\Scripts\python.exe -m pytest -q
+Result: 85 passed in 67.96s
+Status: PASS
+
+This baseline was collected before changes in this continuation. The test suite
+uses its existing isolated fixtures. Private chat fixture files and credentials
+are not included in this report.

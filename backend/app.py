@@ -1,0 +1,264 @@
+import os
+
+from flask import Flask, jsonify, request
+from bson import ObjectId
+from pymongo.errors import PyMongoError
+
+from config.database import check_database_connection, create_indexes
+from preprocessing.notification_parser import notification_parser
+from repositories.conversation_repository import get_or_create_conversation
+from repositories.message_repository import insert_message
+from services.message_analysis_service import start_worker
+from services.vector_index_service import start_vector_worker
+from repositories.reply_draft_repository import update_draft
+from repositories.contact_profile_repository import get_profile, upsert_profile
+from repositories.memory_repository import delete_memory, get_memories, update_memory
+from repositories.reply_draft_repository import expire_drafts
+from services.memory_service import start_memory_worker
+from services.assistant_service import chat as assistant_chat
+from repositories.buffer_repository import queue_stats
+from repositories.batch_repository import batch_stats
+from config.database import analysis_batches_collection
+from datetime import datetime, timezone, timedelta
+from repositories.assistant_repository import delete_session, list_sessions
+
+from api import install, opaque, oid, required, string
+from services import automation
+from config.database import database
+from werkzeug.exceptions import BadRequest, Conflict
+
+app = Flask(__name__)
+WEBHOOK_TOKEN = os.getenv("WEBHOOK_TOKEN")
+
+
+def start_background_workers():
+    """Start workers explicitly from the application entry point."""
+    create_indexes()
+    automation.sweep()
+    workers = start_worker(), start_vector_worker(), start_memory_worker()
+    app.extensions["agent_workers"] = workers
+    return workers
+
+
+install(app)
+
+
+@app.post("/api/notification")
+def notification():
+
+    msg = request.get_json(silent=True) or {}
+
+    string(msg.get("sender"))
+    string(msg.get("message"), 16000)
+    reference = opaque(msg["recipient_reference"]) if "recipient_reference" in msg else None
+    notification_id = opaque(msg["notification_id"]) if "notification_id" in msg else None
+    event_id = opaque(msg["event_id"]) if "event_id" in msg else notification_id
+    if (database.messages.count_documents({"pending_buffer": True}, limit=5000) >= 5000
+            or database.analysis_batches.count_documents({"status": "PENDING"}, limit=5000) >= 5000
+            or database.memory_jobs.count_documents({"status": "pending"}, limit=5000) >= 5000
+            or database.vector_jobs.count_documents({"status": "pending"}, limit=10000) >= 10000):
+        return jsonify(success=False, error="Queue full"), 429
+    try:
+        parsed_notification = notification_parser(msg)
+        conversation_name = parsed_notification.get("group_name", parsed_notification["sender_name"])
+        display = conversation_name
+        if reference:
+            conversation_name = "ref:" + reference
+        else:
+            # Without a stable identifier do not join two senders by display name.
+            from uuid import uuid4
+            conversation_name = "unbound:" + (event_id or uuid4().hex)
+        conversation_id = get_or_create_conversation(
+            parsed_notification["sender_type"],
+            conversation_name,
+            parsed_notification["received_at"],
+        )
+        from repositories.context_provenance_repository import add_capture_source
+        completeness = add_capture_source(conversation_id, "android_notification", "INCOMPLETE",
+            "Notifications can omit messages and do not observe every manually sent owner reply.")
+        parsed_notification["capture_provenance"] = {"source": "android_notification",
+            "completeness": completeness,
+            "reason": "Notifications can omit messages and manually sent outgoing replies."}
+        parsed_notification.update(recipient_reference=reference, notification_id=notification_id)
+        database.conversations.update_one({"_id": conversation_id}, {"$set": {"display_name": display}})
+        mid = insert_message(conversation_id, parsed_notification, event_id=event_id)
+        from services.reminders import alert
+        import re
+        text = parsed_notification.get("content") or ""
+        flags = [
+            (r"https?://|www\.", "Link received · verify destination"),
+            (r"\b(upi|bank|pay|transfer|refund|money)\b", "Financial request or topic"),
+            (r"\b(password|otp|passcode|pin|credential)\b", "Sensitive information · review privately"),
+            (r"\b(urgent|immediately|verify now|claim now)\b.*https?://", "Possible phishing · urgent link"),
+        ]
+        for index,(pattern,reason) in enumerate(flags):
+            if re.search(pattern,text,re.I):
+                alert(f"risk:{mid}:{index}",reason,conversation_id,[mid])
+        if database.messages.count_documents({"conversation_id":conversation_id,"received_at":{"$gte":automation.now()-timedelta(minutes=1)},"notification_id":{"$type":"string"}},limit=10)>=10:
+            alert(f"burst:{conversation_id}:{automation.now():%Y%m%d%H%M}", "Unusual volume · ten notifications in one minute",conversation_id,[mid])
+        if not reference:
+            alert("identity:"+str(conversation_id), "Unverified identity · no recipient reference", conversation_id,[mid])
+        return jsonify(success=True, message_id=mid, conversation_id=conversation_id)
+    except ValueError:
+        raise Conflict() from None
+
+
+@app.get("/api/reply-drafts")
+def reply_drafts():
+    expire_drafts(datetime.now(timezone.utc) - timedelta(hours=24))
+    drafts = list(database.reply_drafts.find({"approval_status": "PENDING_APPROVAL"}).sort("_id", -1).limit(100))
+    return jsonify(success=True, drafts=drafts)
+
+
+@app.patch("/api/reply-drafts/<draft_id>")
+def change_reply_draft(draft_id):
+    key = oid(draft_id)
+    data = request.json
+    status = data.get("approval_status")
+    if status == "APPROVED":
+        job = automation.approve(key, data)
+        return jsonify(success=True, dispatch_id=job["dispatch_id"], delivery_status=job["delivery_status"])
+    if status not in ("REJECTED", "EXPIRED"):
+        raise BadRequest()
+    if not update_draft(key, status):
+        raise Conflict()
+    return jsonify(success=True, approval_status=status)
+
+
+@app.get("/api/conversations/<conversation_id>/profile")
+def get_contact_profile(conversation_id):
+    required(database.conversations.find_one({"_id": oid(conversation_id)}))
+    return jsonify(success=True, profile=get_profile(oid(conversation_id)) or {})
+
+
+@app.patch("/api/conversations/<conversation_id>/profile")
+def change_contact_profile(conversation_id):
+    cid = oid(conversation_id)
+    required(database.conversations.find_one({"_id": cid}))
+    flags = {"reply_allowed", "user_verified", "auto_reply_allowed", "group_allowed"}
+    fields = {"relationship_type", "preferred_language", "communication_style", "commonly_discussed_topics"}
+    if not request.json or request.json.keys() - flags - fields:
+        raise BadRequest()
+    for key, value in request.json.items():
+        if key in flags:
+            if type(value) is not bool:
+                raise BadRequest()
+        else:
+            string(value)
+    with automation.lock:
+        profile = upsert_profile(cid, request.json)
+        if profile.get("reply_allowed") is not True or profile.get("user_verified") is not True:
+            database.reply_drafts.update_many({"conversation_id": cid, "delivery_status": {"$in": ["QUEUED","CLAIMED"]}},
+                                             {"$set": {"delivery_status": "CANCELLED"}})
+    return jsonify(success=True, profile=profile)
+
+
+@app.get("/api/conversations/<conversation_id>/memories")
+def list_memories(conversation_id):
+    required(database.conversations.find_one({"_id": oid(conversation_id)}))
+    memories = get_memories(ObjectId(conversation_id))
+    for memory in memories:
+        memory["_id"] = str(memory["_id"])
+        memory["conversation_id"] = str(memory["conversation_id"])
+    return jsonify({"success": True, "memories": memories})
+
+
+@app.patch("/api/memories/<memory_id>")
+def correct_memory(memory_id):
+    oid(memory_id)
+    if not request.json or request.json.keys() - {"content", "verification_status"}:
+        raise BadRequest()
+    if "content" in request.json:
+        string(request.json["content"])
+    if request.json.get("verification_status", "INFERRED") not in ("VERIFIED", "INFERRED"):
+        raise BadRequest()
+    required(update_memory(oid(memory_id), request.json))
+    return jsonify(success=True)
+
+
+@app.delete("/api/memories/<memory_id>")
+def remove_memory(memory_id):
+    oid(memory_id)
+    if not delete_memory(oid(memory_id)):
+        from werkzeug.exceptions import NotFound
+        raise NotFound()
+    return jsonify(success=True)
+
+
+@app.post("/api/assistant/chat")
+def assistant_chat_endpoint():
+    payload = request.get_json(silent=True) or {}
+    if "session_id" in payload:
+        opaque(payload["session_id"])
+    message = payload.get("message")
+    if not isinstance(message, str) or not message.strip():
+        return jsonify({"success": False, "error": "message is required"}), 400
+    conversation_id = payload.get("conversation_id")
+    if conversation_id is not None:
+        conversation_id = oid(conversation_id)
+        if not database.conversations.find_one({"_id": conversation_id}):
+            return jsonify({"success": False, "error": "conversation not found"}), 404
+    try:
+        return jsonify({"success": True, **assistant_chat(message, payload.get("session_id"), conversation_id)})
+    except OverflowError:
+        return jsonify({"success": False, "error": "Context too large. Narrow the request."}), 413
+    except Exception:
+        return jsonify({"success": False, "error": "Assistant unavailable"}), 503
+
+
+@app.get("/api/assistant/sessions")
+def assistant_sessions():
+    sessions = list_sessions()
+    for session in sessions:
+        session["_id"] = str(session["_id"])
+    return jsonify({"success": True, "sessions": sessions})
+
+
+@app.delete("/api/assistant/sessions/<session_id>")
+def delete_assistant_session(session_id):
+    if not delete_session(opaque(session_id)):
+        from werkzeug.exceptions import NotFound
+        raise NotFound()
+    return jsonify(success=True)
+
+
+@app.get("/api/agent/queue-status")
+def agent_queue_status():
+    automation.sweep()
+    stats = {**queue_stats(), **batch_stats()}
+    stats["dispatch_counts"] = {row["_id"]: row["count"] for row in database.reply_drafts.aggregate([
+        {"$match": {"delivery_status": {"$exists": True}}},
+        {"$group": {"_id": "$delivery_status", "count": {"$sum": 1}}}
+    ])}
+    completed = list(analysis_batches_collection.find(
+        {"status": "COMPLETED", "created_at": {"$type": "date"},
+         "finished_at": {"$type": "date"}},
+        {"created_at": 1, "finished_at": 1}).limit(1000))
+    durations = [(item["finished_at"] - item["created_at"]).total_seconds()
+                 for item in completed]
+    pending = analysis_batches_collection.find_one({"status": "PENDING", "created_at": {"$type": "date"}}, sort=[("created_at", 1)])
+    stats["average_processing_time_seconds"] = round(sum(durations) / len(durations), 3) if durations else 0
+    stats["oldest_pending_batch_age_seconds"] = (
+        max(0, (datetime.now(timezone.utc) - pending["created_at"].replace(tzinfo=timezone.utc)).total_seconds())
+        if pending else 0
+    )
+    return jsonify({"success": True, **stats})
+
+if __name__ == "__main__":
+    try:
+        check_database_connection()
+        workers = start_background_workers()
+    except PyMongoError:
+        print("MongoDB is unavailable. Start MongoDB before sending notifications.")
+        raise SystemExit(1)
+    import logging
+    import signal
+    logging.getLogger("werkzeug").setLevel(logging.ERROR)
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        app.run(host=os.getenv("BIND_HOST", "127.0.0.1"), use_reloader=False, port=5000)
+    finally:
+        for worker in workers:
+            worker.stop_event.set()
+        for worker in workers:
+            worker.join()

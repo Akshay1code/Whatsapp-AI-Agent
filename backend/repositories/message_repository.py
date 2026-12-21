@@ -1,0 +1,78 @@
+import re
+
+from config.database import messages_collection
+
+
+def insert_message(conversation_id, parsed_notification, event_id=None):
+    """Insert one parsed notification and return its MongoDB ObjectId."""
+    message_document = {
+        "conversation_id": conversation_id,
+        "sender_name": parsed_notification.get("sender_name"),
+        "message_type": parsed_notification.get("message_type"),
+        "content": parsed_notification.get("content"),
+        "pending_buffer": True,
+        "recipient_reference": parsed_notification.get("recipient_reference"),
+        "notification_id": parsed_notification.get("notification_id"),
+        "conversation_type": parsed_notification.get("sender_type"),
+        "record_kind": "notification_message",
+        "outgoing_verified": False,
+        "notification_count": parsed_notification.get("notification_count"),
+        "capture_provenance": parsed_notification.get("capture_provenance", {
+            "source": "unclassified_local_insert", "completeness": "UNKNOWN",
+            "reason": "Capture completeness has not been established."}),
+        "received_at": parsed_notification["received_at"],
+    }
+    if event_id:
+        existing = messages_collection.find_one({"event_id": event_id})
+        if existing:
+            if any(existing.get(key) != message_document[key] for key in
+                   ("conversation_id", "content", "notification_id", "recipient_reference")):
+                raise ValueError("Event conversation mismatch")
+            return existing["_id"]
+        message_document["event_id"] = event_id
+    from pymongo.errors import DuplicateKeyError
+    try:
+        return messages_collection.insert_one(message_document).inserted_id
+    except DuplicateKeyError:
+        existing = messages_collection.find_one({"event_id": event_id}) if event_id else None
+        if existing and all(existing.get(k) == message_document[k] for k in
+                            ("conversation_id", "notification_id", "content", "recipient_reference")):
+            return existing["_id"]
+        raise
+
+
+def get_latest_messages(conversation_id, limit=20):
+    """Return the newest messages for a conversation, newest first."""
+    safe_limit = max(1, min(int(limit), 100))
+    return list(
+        messages_collection.find({"conversation_id": conversation_id})
+        .sort("received_at", -1)
+        .limit(safe_limit)
+    )
+
+
+def get_message(message_id):
+    return messages_collection.find_one({"_id": message_id})
+
+
+def get_history_before(conversation_id, received_at, message_id, limit=12):
+    """Get only older messages from this conversation, oldest first."""
+    documents = list(messages_collection.find({
+        "conversation_id": conversation_id,
+        "$or": [{"received_at": {"$lt": received_at}},
+                {"received_at": received_at, "_id": {"$lt": message_id}}],
+    }).sort([("received_at", -1), ("_id", -1)]).limit(max(1, min(int(limit), 15))))
+    return list(reversed(documents))
+
+
+def search_keyword_messages(conversation_id, query, before, excluded_ids=None, limit=10):
+    words = [word for word in re.findall(r"[^\s.,?!:;]+", str(query or "")) if len(word) > 2][:6]
+    if not words:
+        return []
+    pattern = "|".join(re.escape(word) for word in words)
+    query_filter = {"conversation_id": conversation_id,
+                    "content": {"$regex": pattern, "$options": "i"},
+                    "received_at": {"$lte": before}}
+    if excluded_ids:
+        query_filter["_id"] = {"$nin": list(excluded_ids)}
+    return list(messages_collection.find(query_filter).sort("received_at", -1).limit(limit))

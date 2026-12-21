@@ -1,0 +1,130 @@
+﻿# Environment files and secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+id_rsa*
+id_ed25519*
+credentials.json
+secrets.json
+
+# Checkpoints and snapshots
+.checkpoint-*/
+**/.checkpoint-*/
+checkpoint-*/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.mypy_cache/
+.pytype/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+venv/
+.venv/
+env/
+ENV/
+backend/venv/
+
+# JavaScript toolchains and build output
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+build/
+coverage/
+frontend/test-results/
+frontend/playwright-report/
+playwright-report/
+
+# Local databases, vector stores, and application state
+*.db
+*.sqlite
+*.sqlite3
+*.bson
+*.archive
+*.dump
+*.dump.gz
+*.rdb
+*.wal
+*.journal
+chroma_db/
+**/chroma_db/
+vector_db/
+vector_store/
+**/vector_store/
+data/
+backend/data/
+*.faiss
+*.index
+*.ann
+
+# Logs, traces, dumps, and temporary files
+*.log
+*.log.*
+logs/
+**/logs/
+*.trace
+*.stackdump
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Personal exports and imported message histories
+exports/
+**/exports/
+private/
+**/private/
+WhatsApp Chat*
+**/WhatsApp Chat*
+chat.txt
+chat.md
+**/chat.txt
+**/chat.md
+*.vcf
+*.mbox
+*.eml
+
+# Generated quality review outputs may contain source conversations
+backend/quality/
+
+# Model weights and local inference caches
+*.gguf
+*.safetensors
+*.pt
+*.pth
+*.bin
+*.onnx
+*.tflite
+*.model
+models/
+**/models/
+.huggingface/
+.cache/huggingface/
+**/.cache/huggingface/
+transformers_cache/
+ollama/
+
+# Local frontend/browser artifacts
+.vite/
+**/.vite/
+*.tsbuildinfo

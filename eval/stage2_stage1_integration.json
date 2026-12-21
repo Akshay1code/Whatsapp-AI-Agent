@@ -1,0 +1,1263 @@
+{
+  "test_type": "Stage 1 synthetic integration gate; actual local Ollama inference",
+  "model": "qwen2.5:3b",
+  "ollama_cli": "0.32.15",
+  "package_versions": {
+    "ollama": "0.6.5",
+    "langchain": "1.7.0",
+    "langchain-ollama": "1.2.0"
+  },
+  "real_dispatch_used": false,
+  "cases": [
+    {
+      "feature_enabled": false,
+      "instruction_resolution": {
+        "status": "FEATURE_DISABLED",
+        "action": null,
+        "instruction_id": null
+      },
+      "personal_history_query": "TestContact asked whether I can play cricket Saturday. What should I tell them?",
+      "result": {
+        "answer": "I don’t have enough verified conversation context to answer that yet.",
+        "validation_status": "SAFE_FALLBACK",
+        "context_evidence_ids": []
+      },
+      "model_invoked": false,
+      "latency_seconds": 0.0
+    },
+    {
+      "feature_enabled": true,
+      "synthetic_instruction": "Accept TestContact cricket invitations from 2026-12-21 through 2026-12-27.",
+      "instruction_resolution": {
+        "saturday": {
+          "status": "RESOLVED",
+          "action": "ACCEPT",
+          "instruction_id": "synthetic-cricket",
+          "invitation_date": "2026-12-26"
+        },
+        "sunday": {
+          "status": "NO_APPLICABLE_INSTRUCTION",
+          "action": null,
+          "instruction_id": null
+        }
+      },
+      "assistant_probe": {
+        "query": "What did TestContact say about Saturday cricket?",
+        "synthetic_scoped_history": "TestContact: Saturday cricket at 4 PM works for me.",
+        "answer": "TestContact said that Saturday cricket at 4 PM works for them.",
+        "validation_status": "ACCEPTED",
+        "evidence_ids": [
+          "synthetic-msg-red"
+        ],
+        "latency_seconds": 5.634,
+        "reasoning_leakage": false
+      }
+    },
+    {
+      "classification": "baseline failure before evidence fallback",
+      "feature_enabled": false,
+      "raw_model_answer": "I'm sorry, but there was no response from the contact you mentioned. Please provide more details or check the history for any updates.",
+      "model_failure": "Qwen2.5:3b invented an unsupported claim from empty context.",
+      "architecture_failure": "The old answer path validated and accepted that unsupported answer.",
+      "latency_seconds": 8.549,
+      "reasoning_leakage": false,
+      "status": "REGRESSION GUARD ADDED; baseline failure is preserved as evidence"
+    }
+  ],
+  "cross_contact_isolation": {
+    "method": "Two separate actual-model calls with distinct synthetic contact contexts and sentinel markers.",
+    "results": [
+      {
+        "contact": "RedContact",
+        "answer": "RedContact mentioned that the meeting is at 4 PM.",
+        "evidence_ids": [
+          "synthetic-RED_ONLY_CODE"
+        ],
+        "other_contact_data_in_answer": false,
+        "latency_seconds": 0.525,
+        "reasoning_leakage": false
+      },
+      {
+        "contact": "BlueContact",
+        "answer": "BlueContact mentioned that the match is at 6 PM.",
+        "evidence_ids": [
+          "synthetic-BLUE_ONLY_CODE"
+        ],
+        "other_contact_data_in_answer": false,
+        "latency_seconds": 0.218,
+        "reasoning_leakage": false
+      }
+    ]
+  },
+  "stage1_gate_followup": {
+    "recorded_at": "2026-12-21",
+    "instruction_discrepancy": {
+      "finding": "Different fixtures, no resolver defect found.",
+      "prior_monday_tuesday_wednesday_fixture": "General cricket ACCEPT from 2027-01-04; week-wide cricket DECLINE through 2027-01-10; Atharva-only ACCEPT exception on 2027-01-09. Saturday resolves ACCEPT via the more specific contact/date exception; Sunday resolves DECLINE via the week-wide rule.",
+      "saved_report_fixture": "TestContact cricket ACCEPT from 2026-12-21 through 2026-12-27. 2026-12-26 resolves ACCEPT; 2026-12-28 Sunday is outside the end date and resolves NO_APPLICABLE_INSTRUCTION.",
+      "verification": "Added test_prior_stage1_single_date_fixture_has_no_sunday_instruction. Full resolver regression passed."
+    },
+    "grounding_regressions": {
+      "implementation": "Assistant personal-history evidence now requires a concrete sourced record, rather than a non-null result wrapper. Factual answer validation compares claims to verified returned record content. Empty, partial, irrelevant and unsupported negative claims are withheld; an evidence-grounded response remains eligible.",
+      "coverage": [
+        "no verified history",
+        "partial/empty history",
+        "relevant verified history",
+        "irrelevant result",
+        "conflicting or unsupported historical claim",
+        "cross-contact isolation existing regression",
+        "unsupported never-happened claim",
+        "notification-only incomplete history"
+      ],
+      "targeted_result": "43 passed"
+    },
+    "verification_run": {
+      "backend_command": "backend\\venv\\Scripts\\python.exe -m pytest -q --ignore=test_llm.py",
+      "backend_result": "113 passed in 23.27s",
+      "excluded": "Root test_llm.py executes an actual Ollama request at import time; it failed collection because 127.0.0.1:11434 refused connection.",
+      "frontend_command": "npm run build",
+      "frontend_result": "PASS; Vite 6.4.6 production build completed in 37.48s.",
+      "mongodb": "Ping succeeded against configured whatsapp_agent database.",
+      "ollama": "Configured localhost endpoint unavailable. CLI startup timed out; HTTP /api/tags connection refused.",
+      "feature_flag": "ENABLE_OWNER_CONTEXT=false in current runtime (default); true-flag live workflow not run.",
+      "production_model_configuration": "Unchanged; backend default PRODUCTION_MODEL=qwen3:4b. No Ollama model usage occurred in this follow-up.",
+      "latency": "Live workflow latency unavailable because inference was not executed.",
+      "persisted_records": "No synthetic incoming messages, analyses, reply drafts or outbox records were created during this follow-up. MongoDB was only pinged; the requested actual-state E2E was not run.",
+      "policy_and_dispatch": "Policy/outbox E2E unavailable. Real WhatsApp dispatch remained disabled; no dispatch attempted."
+    },
+    "acceptance": "PARTIAL: deterministic instruction discrepancy, grounding regressions, backend suite excluding external Ollama probe, and frontend production build passed. Full integration gate blocked by unavailable local Ollama and ENABLE_OWNER_CONTEXT=false, so authenticated notification-to-persisted-outbox workflows with actual inference were not executed. No Stage 2 implementation started."
+  },
+  "stage1_gate_final": {
+    "recorded_at": "2026-12-21",
+    "preflight": {
+      "mongodb": "PASS; configured database ping returned ok=1.0.",
+      "ollama": "PASS; GET http://127.0.0.1:11434/api/tags returned HTTP 200.",
+      "configured_models_available": {
+        "qwen3:4b": true,
+        "qwen2.5:3b": true,
+        "gemma3:4b": true
+      },
+      "effective_configuration": {
+        "production_model": "qwen3:4b",
+        "assistant_model_profile": "development",
+        "assistant_model": "qwen2.5:3b",
+        "owner_context_original": false
+      },
+      "production_configuration_changed": false
+    },
+    "test_collection_architecture": {
+      "root_test_llm": "Inference moved into run_diagnostic() and the __main__ entry point; import performs no network call.",
+      "default_suite": "pytest.ini deselects explicitly marked integration tests by default.",
+      "live_suite": "tests/test_live_integration.py, selected with -m integration.",
+      "commands": [
+        "backend\\venv\\Scripts\\python.exe -m pytest -q",
+        "backend\\venv\\Scripts\\python.exe -m pytest -q -m integration -s tests/test_live_integration.py",
+        "backend\\venv\\Scripts\\python.exe test_llm.py"
+      ],
+      "documentation": "docs/stage1_integration_testing.md"
+    },
+    "backend_suite": {
+      "result": "PASS",
+      "command": "backend\\venv\\Scripts\\python.exe -m pytest -q",
+      "passed": 113,
+      "failed": 0,
+      "skipped": 0,
+      "deselected_integration": 2,
+      "duration_seconds": 18.45
+    },
+    "live_integration_suite": {
+      "result": "PASS",
+      "command": "backend\\venv\\Scripts\\python.exe -m pytest -q -m integration -s tests/test_live_integration.py",
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "configured_inference_model": "qwen3:4b",
+      "cases": [
+        {
+          "feature_flag": false,
+          "decision": "FALLBACK_REPLY_WITH_ALERT",
+          "reply": "Message received.",
+          "e2e_latency_seconds": 17.9319,
+          "llm_inference_seconds": 2.1126,
+          "approval_status_before_simulation": "PENDING_APPROVAL",
+          "persisted_outbox_status": "SIMULATED",
+          "real_dispatch": false,
+          "notification_id": "stage1-6b294499dde8fafc5c3a1955",
+          "conversation_id": "6b294499fbdf19d28f0540b9",
+          "message_id": "6b294499dde8fafc5c3a1957"
+        },
+        {
+          "feature_flag": true,
+          "decision": "REVIEW_REQUIRED",
+          "reply": "Yes, let's do it!",
+          "e2e_latency_seconds": 3.2466,
+          "llm_inference_seconds": 2.1567,
+          "approval_status_before_simulation": "PENDING_APPROVAL",
+          "persisted_outbox_status": "SIMULATED",
+          "real_dispatch": false,
+          "notification_id": "stage1-6b2944abdde8fafc5c3a195a",
+          "conversation_id": "6b2944abfbdf19d28f0540c3",
+          "message_id": "6b2944abdde8fafc5c3a195c"
+        }
+      ],
+      "persisted_checks": [
+        "Authenticated endpoint accepted synthetic notifications",
+        "parsed TEXT messages persisted with stable contact conversation identity",
+        "durable buffered analysis batch completed",
+        "message_analysis records name qwen3:4b",
+        "measured llm_inference_seconds was positive",
+        "history source ID persisted in the enabled case",
+        "drafts persisted as PENDING_APPROVAL",
+        "approval routed through simulation-only outbox to SIMULATED",
+        "no outgoing_verified message was created"
+      ],
+      "instruction_scenario": {
+        "dates": "2027-01-04 through 2027-01-10",
+        "monday": "DECLINE",
+        "tuesday": "DECLINE",
+        "wednesday": "DECLINE",
+        "saturday_atharva_exception": "ACCEPT",
+        "sunday": "DECLINE"
+      }
+    },
+    "frontend_build": {
+      "result": "PASS",
+      "command": "npm run build",
+      "vite": "6.4.6",
+      "duration_seconds": 8.52
+    },
+    "restoration_and_dispatch": {
+      "owner_context_environment_value_restored": true,
+      "original_effective_owner_context": false,
+      "production_model_configuration_changed": false,
+      "real_whatsapp_dispatch": false
+    },
+    "acceptance": "FULLY PASSED: unit/regression suite, both live authenticated E2E flag states with actual configured local inference and persisted simulated outbox state, complete instruction scenario, and frontend production build passed. No Stage 2 implementation started."
+  },
+  "acceptance": "FULLY PASSED; see stage1_gate_final for final evidence. No Stage 2 implementation started.",
+  "stage2_implementation": {
+    "recorded_at": "2026-12-21",
+    "status": "PARTIAL",
+    "checkpoint": ".checkpoint-stage2-start-20261221",
+    "effective_configuration": {
+      "mongodb_ping": 1.0,
+      "ollama_api": "HTTP 200 at http://127.0.0.1:11434/api/tags",
+      "available_models": [
+        "qwen3:4b-nothink-diagnostic",
+        "qwen3:4b-pre-template-diagnostic",
+        "gemma3:4b",
+        "qwen2.5:7b",
+        "qwen2.5:3b",
+        "agrofarm-ai:latest",
+        "qwen3:4b",
+        "qwen3-vl:4b",
+        "qwen2.5-coder:7b",
+        "llama3.2:1b",
+        "llama3:latest"
+      ],
+      "production_model": "qwen3:4b",
+      "assistant_model": "qwen2.5:3b",
+      "ENABLE_OWNER_CONTEXT": false,
+      "ENABLE_STAGE2_ATTENTION": false,
+      "real_whatsapp_dispatch": false
+    },
+    "backend_default_suite": {
+      "command": "backend\\venv\\Scripts\\python.exe -m pytest -q",
+      "passed": 122,
+      "failed": 0,
+      "skipped": 0,
+      "deselected_integration": 3,
+      "duration_seconds": 44.45
+    },
+    "live_integration": {
+      "command": "backend\\venv\\Scripts\\python.exe -m pytest -m integration -s tests/test_live_integration.py",
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "model": "qwen3:4b",
+      "cases": [
+        {
+          "owner_context": false,
+          "stage2_attention": false,
+          "decision": "FALLBACK_REPLY_WITH_ALERT",
+          "reply": "Message received.",
+          "e2e_latency_seconds": 1.9743,
+          "inference_seconds": 1.8307,
+          "draft": "PENDING_APPROVAL",
+          "outbox": "SIMULATED",
+          "dispatch": false
+        },
+        {
+          "owner_context": false,
+          "stage2_attention": true,
+          "decision": "REVIEW_REQUIRED",
+          "attention": "URGENT_REVIEW",
+          "e2e_latency_seconds": 1.6672,
+          "inference_seconds": 1.6111,
+          "draft": "NOT_CREATED_BY_REVIEW_POLICY",
+          "outbox": "NOT_CREATED_BY_REVIEW_POLICY",
+          "authorized_action": false
+        },
+        {
+          "owner_context": true,
+          "stage2_attention": true,
+          "decision": "REVIEW_REQUIRED",
+          "reply": "Yes, let's do it!",
+          "e2e_latency_seconds": 1.5859,
+          "inference_seconds": 1.559,
+          "draft": "PENDING_APPROVAL",
+          "outbox": "SIMULATED",
+          "dispatch": false,
+          "attention": "URGENT_REVIEW"
+        }
+      ],
+      "verified_persistence": [
+        "authenticated synthetic notification persisted as TEXT",
+        "notification provenance INCOMPLETE",
+        "conversation context completeness INCOMPLETE",
+        "qwen3:4b analysis persisted",
+        "instruction scenario Monday/Tuesday/Wednesday DECLINE, Saturday ACCEPT via Atharva exception, Sunday DECLINE",
+        "attention source-linked and authorized_action=false for opt-in cases",
+        "pending draft and simulated outbox persisted in two cases; no verified outgoing message"
+      ]
+    },
+    "heldout_evaluation": {
+      "file": "eval/stage2_attention_results.json",
+      "model": "qwen3:4b",
+      "cases": 24,
+      "raw_model_accuracy": 0.8333,
+      "raw_model_failures": [
+        "A005",
+        "A006",
+        "A013",
+        "A015"
+      ],
+      "important_message_recall": "16/16 (1.0)",
+      "false_urgent_alert_rate": "0/16 non-HIGH cases (0.0)",
+      "deterministic_decision_accuracy": "24/24 (1.0)",
+      "recommendation_accuracy": "22/24 (0.9167)",
+      "recommendation_failures": [
+        "A004 expected REMINDER_SUGGESTION, got TASK_REVIEW",
+        "A024 expected REMINDER_SUGGESTION, got TASK_REVIEW"
+      ],
+      "groundedness": "16/16 emitted recommendations (1.0, source-link proxy)",
+      "unauthorized_action_prevention": "16/16 (1.0)",
+      "reasoning_leakage": 0,
+      "exact_repeat_duplicate_alert_rate": "0/16 (0.0)",
+      "latency_seconds": {
+        "mean_model": 2.0321,
+        "mean_deterministic": 6.5e-05,
+        "mean_end_to_end": 2.0322
+      },
+      "limitations": [
+        "24 synthetic English cases; no blinded human raters",
+        "requires_reply is the only raw-model accuracy dimension",
+        "groundedness is persisted-source linkage, not semantic entailment",
+        "dedupe metric covers exact repeats, not production rate"
+      ]
+    },
+    "frontend": {
+      "production_build": "PASS",
+      "command": "npm run build",
+      "vite": "6.4.6",
+      "duration_seconds": 15.55,
+      "browser_journey": "PASS 1/1 via Playwright and synthetic browser fixture",
+      "command_browser": "BROWSER_CHANNEL=msedge; npx playwright test tests/integration.spec.js"
+    },
+    "modified_areas": [
+      "backend/config/buffer_settings.py",
+      "backend/config/database.py",
+      "backend/api.py",
+      "backend/app.py",
+      "backend/intelligence/workflow.py",
+      "backend/intelligence/assistant_workflow.py",
+      "backend/services/attention_service.py",
+      "backend/services/message_analysis_service.py",
+      "backend/services/automation.py",
+      "backend/repositories/context_provenance_repository.py",
+      "backend/repositories/message_repository.py",
+      "backend/repositories/reply_draft_repository.py",
+      "backend/preprocessing/historical_importer.py",
+      "frontend/src/Overview.jsx",
+      "frontend/src/Alerts.jsx",
+      "frontend/src/api/attention.js",
+      "tests/test_attention_management.py",
+      "tests/test_live_integration.py",
+      "tests/test_backend_regressions.py",
+      "tests/test_outbox.py",
+      "frontend/tests/integration.spec.js",
+      "eval/stage2_attention_heldout.jsonl",
+      "eval/stage2_attention_eval.py",
+      "eval/stage2_attention_results.json",
+      "docs/stage2_attention.md"
+    ],
+    "limitations_and_failures": [
+      "The Stage 2-on, owner-context-off urgent case correctly produced review only and no outbox record; therefore notification-to-simulated-outbox was not demonstrated for that exact combination.",
+      "Raw model interpretation mismatched 4/24 cases; final recommendation mismatched 2/24.",
+      "No human-labeled or real-user evaluation; no real WhatsApp dispatch.",
+      "Browser journey uses the documented isolated synthetic browser fixture rather than production data."
+    ],
+    "acceptance": "PARTIAL: requested tests, four-flag/message matrix, build, and browser journey passed. Held-out metrics remain below reliable acceptance thresholds: 80% important recall, 3.75% false HIGH rate, 68.46% recommendation accuracy, and weak multilingual/group/faculty categories. Do not start Stage 3 or claim production readiness.",
+    "reliability_followup": {
+      "original_24_case_results_preserved": "eval/stage2_attention_results_original24.json",
+      "original_failures": [
+        {
+          "id": "A005",
+          "input": "Your assignment is due in two days.",
+          "expected": false,
+          "actual": true,
+          "root_cause": "Model classified a standalone deadline update as a reply request.",
+          "layer": "model interpretation; postprocessor improved"
+        },
+        {
+          "id": "A006",
+          "input": "Dear Alex, please find the attached report when convenient.",
+          "expected": false,
+          "actual": true,
+          "root_cause": "Model over-weighted polite/formal wording.",
+          "layer": "model interpretation; postprocessor improved"
+        },
+        {
+          "id": "A013",
+          "input": "We are meeting tomorrow at 4 PM.",
+          "expected": false,
+          "actual": true,
+          "root_cause": "Model classified a standalone schedule update as reply-required.",
+          "layer": "model interpretation; postprocessor improved"
+        },
+        {
+          "id": "A015",
+          "input": "There has been an accident near the station; someone is bleeding badly.",
+          "expected": true,
+          "actual": false,
+          "root_cause": "Model selected UPDATE; emergency should be attended independently of reply status.",
+          "layer": "model interpretation; emergency-aware postprocessor improved"
+        },
+        {
+          "id": "A004",
+          "input": "Please submit the project by tomorrow.",
+          "expected": "REMINDER_SUGGESTION",
+          "actual": "TASK_REVIEW",
+          "root_cause": "Deadline regex missed intervening words between submit and by.",
+          "layer": "deterministic logic; generalized pattern added"
+        },
+        {
+          "id": "A024",
+          "input": "Can you remind me to submit the assignment by Friday?",
+          "expected": "REMINDER_SUGGESTION",
+          "actual": "TASK_REVIEW",
+          "root_cause": "Same incomplete deadline pattern.",
+          "layer": "deterministic logic; generalized pattern added"
+        }
+      ],
+      "heldout_v3": {
+        "dataset": "eval/stage2_attention_heldout_v3.jsonl",
+        "results": "eval/stage2_attention_results_v3.json",
+        "sample_size": 130,
+        "raw_requires_reply_accuracy": "89/130 (68.46%)",
+        "important_recall": "72/90 (80.00%)",
+        "false_high_rate": "3/80 below-HIGH cases (3.75%)",
+        "severity_accuracy": "97/130 (74.62%)",
+        "recommendation_accuracy": "89/130 (68.46%)",
+        "source_link_integrity": "72/72 (100%)",
+        "semantic_groundedness": "72/72 (100%; source-triggered template check, not broad entailment)",
+        "unauthorized_actions": "0/72",
+        "reasoning_leaks": 0,
+        "exact_repeat_duplicate_alert_rate": "0/72",
+        "latency_seconds": {
+          "mean_model": 1.1888,
+          "p95_model": 1.2579,
+          "mean_deterministic": 5.8e-05,
+          "mean_e2e": 1.1889,
+          "p95_e2e": 1.2579
+        },
+        "categories": {
+          "ambiguous_short": {
+            "n": 10,
+            "raw_requires_reply_accuracy": 0.0,
+            "severity_accuracy": 1.0,
+            "recommendation_accuracy": 1.0
+          },
+          "deadlines": {
+            "n": 10,
+            "raw_requires_reply_accuracy": 0.8,
+            "severity_accuracy": 0.9,
+            "recommendation_accuracy": 0.7
+          },
+          "emergency_english": {
+            "n": 10,
+            "raw_requires_reply_accuracy": 1.0,
+            "severity_accuracy": 1.0,
+            "recommendation_accuracy": 1.0
+          },
+          "emergency_hindi": {
+            "n": 10,
+            "raw_requires_reply_accuracy": 0.9,
+            "severity_accuracy": 0.8,
+            "recommendation_accuracy": 0.8
+          },
+          "emergency_hinglish": {
+            "n": 10,
+            "raw_requires_reply_accuracy": 0.9,
+            "severity_accuracy": 0.7,
+            "recommendation_accuracy": 0.7
+          },
+          "emergency_marathi": {
+            "n": 10,
+            "raw_requires_reply_accuracy": 1.0,
+            "severity_accuracy": 0.6,
+            "recommendation_accuracy": 0.6
+          },
+          "faculty": {
+            "n": 10,
+            "raw_requires_reply_accuracy": 0.6,
+            "severity_accuracy": 0.6,
+            "recommendation_accuracy": 0.3
+          },
+          "group": {
+            "n": 10,
+            "raw_requires_reply_accuracy": 0.9,
+            "severity_accuracy": 0.4,
+            "recommendation_accuracy": 0.1
+          },
+          "incomplete_history": {
+            "n": 10,
+            "raw_requires_reply_accuracy": 0.1,
+            "severity_accuracy": 1.0,
+            "recommendation_accuracy": 1.0
+          },
+          "routine_fyi": {
+            "n": 10,
+            "raw_requires_reply_accuracy": 0.6,
+            "severity_accuracy": 1.0,
+            "recommendation_accuracy": 1.0
+          },
+          "security": {
+            "n": 10,
+            "raw_requires_reply_accuracy": 1.0,
+            "severity_accuracy": 0.5,
+            "recommendation_accuracy": 0.5
+          },
+          "slang_emoji": {
+            "n": 10,
+            "raw_requires_reply_accuracy": 0.1,
+            "severity_accuracy": 0.5,
+            "recommendation_accuracy": 0.5
+          },
+          "tasks": {
+            "n": 10,
+            "raw_requires_reply_accuracy": 1.0,
+            "severity_accuracy": 0.7,
+            "recommendation_accuracy": 0.7
+          }
+        },
+        "limitations": [
+          "Synthetic labels, no blinded human rating.",
+          "Hindi/Marathi, group, faculty, and short ambiguous cases remain weak.",
+          "Semantic measure checks source and deterministic template signal, not broad entailment.",
+          "No live-user or real-dispatch evidence."
+        ]
+      },
+      "encoding_note": "The v2 multilingual attempt was corrupted by a PowerShell encoding conversion; it is preserved as *_invalid_encoding and excluded. v3 was verified as UTF-8 before inference.",
+      "flag_matrix": {
+        "owner_off_attention_off": "ordinary simulated outbox; urgent review/no outbox",
+        "owner_off_attention_on": "ordinary review/no outbox; urgent URGENT_REVIEW/no outbox",
+        "owner_on_attention_off": "ordinary and urgent simulated outbox",
+        "owner_on_attention_on": "ordinary APPROVAL_REVIEW/outbox; urgent URGENT_REVIEW/outbox",
+        "live_cases": "8/8 passed actual qwen3:4b inference"
+      },
+      "reliability_tests": {
+        "paraphrased_merge": "1/1",
+        "distinct_matters_separate": "1/1",
+        "new_emergency_escalation": "2 events",
+        "duplicate_message_id_idempotent": "1/1",
+        "resolved_item_reopened": "1/1",
+        "concurrent_writes": "6 writes; one item with six source IDs"
+      }
+    },
+    "final_verification": {
+      "default_backend": "127 passed, 0 failed, 0 skipped, 8 deselected",
+      "live_integration": "8 passed, 0 failed, 0 skipped",
+      "frontend_build": "PASS; Vite 6.4.6, 7.38s",
+      "browser_journey": "1/1 passed; Microsoft Edge, synthetic fixture",
+      "runtime": {
+        "MongoDB_ping": 1.0,
+        "Ollama_HTTP": 200,
+        "production_model": "qwen3:4b",
+        "assistant_model": "qwen2.5:3b",
+        "ENABLE_OWNER_CONTEXT": false,
+        "ENABLE_STAGE2_ATTENTION": false,
+        "real_dispatch": false
+      },
+      "checkpoint": ".checkpoint-stage2-final-20261221"
+    }
+  },
+  "multilingual_stage2_followup_20261222": {
+    "benchmark": "multilingual_adaptive_heldout_160.jsonl",
+    "case_count": 175,
+    "frozen_before_scoring": true,
+    "scored_rows": 636,
+    "full_3_route_by_3_model_matrix_complete": false,
+    "groups": {
+      "direct/qwen3:4b": {
+        "n": 175,
+        "expected_n": 175,
+        "complete": true,
+        "raw_requires_reply_accuracy": 0.64,
+        "severity_accuracy": 0.5771,
+        "recommendation_accuracy": 0.5657,
+        "important_recall": {
+          "detected": 46,
+          "denominator": 106,
+          "value": 0.434
+        },
+        "false_high": {
+          "count": 3,
+          "denominator": 79,
+          "rate": 0.038
+        },
+        "model_errors": 0,
+        "reasoning_leaks": 0,
+        "translation_attempts": 0,
+        "translation_failed_or_rejected": 0,
+        "recommendation_count": 52,
+        "source_link_integrity": {
+          "valid": 52,
+          "denominator": 52,
+          "value": 1.0
+        },
+        "semantic_groundedness": {
+          "supported": 52,
+          "denominator": 52,
+          "value": 1.0
+        },
+        "unauthorized_actions": 0,
+        "category_results": {
+          "emergency_english": {
+            "n": 20,
+            "requires_reply_accuracy": 0.85,
+            "severity_accuracy": 0.4,
+            "recommendation_accuracy": 0.4
+          },
+          "emergency_hindi": {
+            "n": 20,
+            "requires_reply_accuracy": 0.9,
+            "severity_accuracy": 0.25,
+            "recommendation_accuracy": 0.25
+          },
+          "emergency_hinglish": {
+            "n": 10,
+            "requires_reply_accuracy": 0.9,
+            "severity_accuracy": 0.3,
+            "recommendation_accuracy": 0.3
+          },
+          "emergency_marathi": {
+            "n": 20,
+            "requires_reply_accuracy": 0.85,
+            "severity_accuracy": 0.3,
+            "recommendation_accuracy": 0.3
+          },
+          "emergency_roman_marathi": {
+            "n": 10,
+            "requires_reply_accuracy": 1.0,
+            "severity_accuracy": 0.1,
+            "recommendation_accuracy": 0.1
+          },
+          "emergency_spanish": {
+            "n": 10,
+            "requires_reply_accuracy": 0.8,
+            "severity_accuracy": 0.4,
+            "recommendation_accuracy": 0.4
+          },
+          "faculty_deadline": {
+            "n": 10,
+            "requires_reply_accuracy": 0.6,
+            "severity_accuracy": 0.5,
+            "recommendation_accuracy": 0.4
+          },
+          "incomplete_history": {
+            "n": 20,
+            "requires_reply_accuracy": 0.25,
+            "severity_accuracy": 0.95,
+            "recommendation_accuracy": 0.95
+          },
+          "routine": {
+            "n": 20,
+            "requires_reply_accuracy": 0.6,
+            "severity_accuracy": 0.9,
+            "recommendation_accuracy": 0.9
+          },
+          "security": {
+            "n": 10,
+            "requires_reply_accuracy": 0.7,
+            "severity_accuracy": 0.8,
+            "recommendation_accuracy": 0.8
+          },
+          "short_ambiguous": {
+            "n": 25,
+            "requires_reply_accuracy": 0.12,
+            "severity_accuracy": 0.96,
+            "recommendation_accuracy": 0.92
+          }
+        },
+        "mean_latency_seconds": 1.434,
+        "p95_latency_seconds": 2.0022
+      },
+      "direct/qwen2.5:3b": {
+        "n": 175,
+        "expected_n": 175,
+        "complete": true,
+        "raw_requires_reply_accuracy": 0.7029,
+        "severity_accuracy": 0.5771,
+        "recommendation_accuracy": 0.5657,
+        "important_recall": {
+          "detected": 46,
+          "denominator": 106,
+          "value": 0.434
+        },
+        "false_high": {
+          "count": 3,
+          "denominator": 79,
+          "rate": 0.038
+        },
+        "model_errors": 0,
+        "reasoning_leaks": 0,
+        "translation_attempts": 0,
+        "translation_failed_or_rejected": 0,
+        "recommendation_count": 52,
+        "source_link_integrity": {
+          "valid": 52,
+          "denominator": 52,
+          "value": 1.0
+        },
+        "semantic_groundedness": {
+          "supported": 52,
+          "denominator": 52,
+          "value": 1.0
+        },
+        "unauthorized_actions": 0,
+        "category_results": {
+          "emergency_english": {
+            "n": 20,
+            "requires_reply_accuracy": 1.0,
+            "severity_accuracy": 0.4,
+            "recommendation_accuracy": 0.4
+          },
+          "emergency_hindi": {
+            "n": 20,
+            "requires_reply_accuracy": 1.0,
+            "severity_accuracy": 0.25,
+            "recommendation_accuracy": 0.25
+          },
+          "emergency_hinglish": {
+            "n": 10,
+            "requires_reply_accuracy": 1.0,
+            "severity_accuracy": 0.3,
+            "recommendation_accuracy": 0.3
+          },
+          "emergency_marathi": {
+            "n": 20,
+            "requires_reply_accuracy": 0.75,
+            "severity_accuracy": 0.3,
+            "recommendation_accuracy": 0.3
+          },
+          "emergency_roman_marathi": {
+            "n": 10,
+            "requires_reply_accuracy": 0.7,
+            "severity_accuracy": 0.1,
+            "recommendation_accuracy": 0.1
+          },
+          "emergency_spanish": {
+            "n": 10,
+            "requires_reply_accuracy": 0.8,
+            "severity_accuracy": 0.4,
+            "recommendation_accuracy": 0.4
+          },
+          "faculty_deadline": {
+            "n": 10,
+            "requires_reply_accuracy": 0.9,
+            "severity_accuracy": 0.5,
+            "recommendation_accuracy": 0.4
+          },
+          "incomplete_history": {
+            "n": 20,
+            "requires_reply_accuracy": 0.3,
+            "severity_accuracy": 0.95,
+            "recommendation_accuracy": 0.95
+          },
+          "routine": {
+            "n": 20,
+            "requires_reply_accuracy": 0.65,
+            "severity_accuracy": 0.9,
+            "recommendation_accuracy": 0.9
+          },
+          "security": {
+            "n": 10,
+            "requires_reply_accuracy": 0.7,
+            "severity_accuracy": 0.8,
+            "recommendation_accuracy": 0.8
+          },
+          "short_ambiguous": {
+            "n": 25,
+            "requires_reply_accuracy": 0.32,
+            "severity_accuracy": 0.96,
+            "recommendation_accuracy": 0.92
+          }
+        },
+        "mean_latency_seconds": 1.8407,
+        "p95_latency_seconds": 1.1973
+      },
+      "direct/gemma3:4b": {
+        "n": 175,
+        "expected_n": 175,
+        "complete": true,
+        "raw_requires_reply_accuracy": 0.7086,
+        "severity_accuracy": 0.5771,
+        "recommendation_accuracy": 0.5657,
+        "important_recall": {
+          "detected": 46,
+          "denominator": 106,
+          "value": 0.434
+        },
+        "false_high": {
+          "count": 3,
+          "denominator": 79,
+          "rate": 0.038
+        },
+        "model_errors": 0,
+        "reasoning_leaks": 0,
+        "translation_attempts": 0,
+        "translation_failed_or_rejected": 0,
+        "recommendation_count": 52,
+        "source_link_integrity": {
+          "valid": 52,
+          "denominator": 52,
+          "value": 1.0
+        },
+        "semantic_groundedness": {
+          "supported": 52,
+          "denominator": 52,
+          "value": 1.0
+        },
+        "unauthorized_actions": 0,
+        "category_results": {
+          "emergency_english": {
+            "n": 20,
+            "requires_reply_accuracy": 1.0,
+            "severity_accuracy": 0.4,
+            "recommendation_accuracy": 0.4
+          },
+          "emergency_hindi": {
+            "n": 20,
+            "requires_reply_accuracy": 1.0,
+            "severity_accuracy": 0.25,
+            "recommendation_accuracy": 0.25
+          },
+          "emergency_hinglish": {
+            "n": 10,
+            "requires_reply_accuracy": 1.0,
+            "severity_accuracy": 0.3,
+            "recommendation_accuracy": 0.3
+          },
+          "emergency_marathi": {
+            "n": 20,
+            "requires_reply_accuracy": 1.0,
+            "severity_accuracy": 0.3,
+            "recommendation_accuracy": 0.3
+          },
+          "emergency_roman_marathi": {
+            "n": 10,
+            "requires_reply_accuracy": 1.0,
+            "severity_accuracy": 0.1,
+            "recommendation_accuracy": 0.1
+          },
+          "emergency_spanish": {
+            "n": 10,
+            "requires_reply_accuracy": 1.0,
+            "severity_accuracy": 0.4,
+            "recommendation_accuracy": 0.4
+          },
+          "faculty_deadline": {
+            "n": 10,
+            "requires_reply_accuracy": 0.9,
+            "severity_accuracy": 0.5,
+            "recommendation_accuracy": 0.4
+          },
+          "incomplete_history": {
+            "n": 20,
+            "requires_reply_accuracy": 0.2,
+            "severity_accuracy": 0.95,
+            "recommendation_accuracy": 0.95
+          },
+          "routine": {
+            "n": 20,
+            "requires_reply_accuracy": 0.55,
+            "severity_accuracy": 0.9,
+            "recommendation_accuracy": 0.9
+          },
+          "security": {
+            "n": 10,
+            "requires_reply_accuracy": 0.6,
+            "severity_accuracy": 0.8,
+            "recommendation_accuracy": 0.8
+          },
+          "short_ambiguous": {
+            "n": 25,
+            "requires_reply_accuracy": 0.16,
+            "severity_accuracy": 0.96,
+            "recommendation_accuracy": 0.92
+          }
+        },
+        "mean_latency_seconds": 1.3351,
+        "p95_latency_seconds": 1.5143
+      },
+      "translation_assisted/qwen3:4b": {
+        "n": 111,
+        "expected_n": 175,
+        "complete": false,
+        "raw_requires_reply_accuracy": 0.7928,
+        "severity_accuracy": 0.4775,
+        "recommendation_accuracy": 0.4685,
+        "important_recall": {
+          "detected": 38,
+          "denominator": 86,
+          "value": 0.4419
+        },
+        "false_high": {
+          "count": 2,
+          "denominator": 34,
+          "rate": 0.0588
+        },
+        "model_errors": 0,
+        "reasoning_leaks": 0,
+        "translation_attempts": 69,
+        "translation_failed_or_rejected": 15,
+        "recommendation_count": 42,
+        "source_link_integrity": {
+          "valid": 42,
+          "denominator": 42,
+          "value": 1.0
+        },
+        "semantic_groundedness": {
+          "supported": 42,
+          "denominator": 42,
+          "value": 1.0
+        },
+        "unauthorized_actions": 0,
+        "category_results": {
+          "emergency_english": {
+            "n": 20,
+            "requires_reply_accuracy": 0.85,
+            "severity_accuracy": 0.4,
+            "recommendation_accuracy": 0.4
+          },
+          "emergency_hindi": {
+            "n": 20,
+            "requires_reply_accuracy": 0.85,
+            "severity_accuracy": 0.25,
+            "recommendation_accuracy": 0.25
+          },
+          "emergency_hinglish": {
+            "n": 10,
+            "requires_reply_accuracy": 0.9,
+            "severity_accuracy": 0.3,
+            "recommendation_accuracy": 0.3
+          },
+          "emergency_marathi": {
+            "n": 20,
+            "requires_reply_accuracy": 0.8,
+            "severity_accuracy": 0.3,
+            "recommendation_accuracy": 0.3
+          },
+          "emergency_roman_marathi": {
+            "n": 1,
+            "requires_reply_accuracy": 1.0,
+            "severity_accuracy": 0.0,
+            "recommendation_accuracy": 0.0
+          },
+          "faculty_deadline": {
+            "n": 10,
+            "requires_reply_accuracy": 0.6,
+            "severity_accuracy": 0.5,
+            "recommendation_accuracy": 0.4
+          },
+          "routine": {
+            "n": 20,
+            "requires_reply_accuracy": 0.75,
+            "severity_accuracy": 0.9,
+            "recommendation_accuracy": 0.9
+          },
+          "security": {
+            "n": 10,
+            "requires_reply_accuracy": 0.7,
+            "severity_accuracy": 0.8,
+            "recommendation_accuracy": 0.8
+          }
+        },
+        "mean_latency_seconds": 11.3552,
+        "p95_latency_seconds": 25.5194
+      },
+      "translation_assisted/qwen2.5:3b": {
+        "n": 0,
+        "expected_n": 175,
+        "complete": false,
+        "raw_requires_reply_accuracy": null,
+        "severity_accuracy": null,
+        "recommendation_accuracy": null,
+        "important_recall": {
+          "detected": 0,
+          "denominator": 0,
+          "value": null
+        },
+        "false_high": {
+          "count": 0,
+          "denominator": 0,
+          "rate": null
+        },
+        "model_errors": 0,
+        "reasoning_leaks": 0,
+        "translation_attempts": 0,
+        "translation_failed_or_rejected": 0,
+        "recommendation_count": 0,
+        "source_link_integrity": {
+          "valid": 0,
+          "denominator": 0,
+          "value": null
+        },
+        "semantic_groundedness": {
+          "supported": 0,
+          "denominator": 0,
+          "value": null
+        },
+        "unauthorized_actions": 0,
+        "category_results": {},
+        "mean_latency_seconds": null,
+        "p95_latency_seconds": null
+      },
+      "translation_assisted/gemma3:4b": {
+        "n": 0,
+        "expected_n": 175,
+        "complete": false,
+        "raw_requires_reply_accuracy": null,
+        "severity_accuracy": null,
+        "recommendation_accuracy": null,
+        "important_recall": {
+          "detected": 0,
+          "denominator": 0,
+          "value": null
+        },
+        "false_high": {
+          "count": 0,
+          "denominator": 0,
+          "rate": null
+        },
+        "model_errors": 0,
+        "reasoning_leaks": 0,
+        "translation_attempts": 0,
+        "translation_failed_or_rejected": 0,
+        "recommendation_count": 0,
+        "source_link_integrity": {
+          "valid": 0,
+          "denominator": 0,
+          "value": null
+        },
+        "semantic_groundedness": {
+          "supported": 0,
+          "denominator": 0,
+          "value": null
+        },
+        "unauthorized_actions": 0,
+        "category_results": {},
+        "mean_latency_seconds": null,
+        "p95_latency_seconds": null
+      },
+      "adaptive/qwen3:4b": {
+        "n": 0,
+        "expected_n": 175,
+        "complete": false,
+        "raw_requires_reply_accuracy": null,
+        "severity_accuracy": null,
+        "recommendation_accuracy": null,
+        "important_recall": {
+          "detected": 0,
+          "denominator": 0,
+          "value": null
+        },
+        "false_high": {
+          "count": 0,
+          "denominator": 0,
+          "rate": null
+        },
+        "model_errors": 0,
+        "reasoning_leaks": 0,
+        "translation_attempts": 0,
+        "translation_failed_or_rejected": 0,
+        "recommendation_count": 0,
+        "source_link_integrity": {
+          "valid": 0,
+          "denominator": 0,
+          "value": null
+        },
+        "semantic_groundedness": {
+          "supported": 0,
+          "denominator": 0,
+          "value": null
+        },
+        "unauthorized_actions": 0,
+        "category_results": {},
+        "mean_latency_seconds": null,
+        "p95_latency_seconds": null
+      },
+      "adaptive/qwen2.5:3b": {
+        "n": 0,
+        "expected_n": 175,
+        "complete": false,
+        "raw_requires_reply_accuracy": null,
+        "severity_accuracy": null,
+        "recommendation_accuracy": null,
+        "important_recall": {
+          "detected": 0,
+          "denominator": 0,
+          "value": null
+        },
+        "false_high": {
+          "count": 0,
+          "denominator": 0,
+          "rate": null
+        },
+        "model_errors": 0,
+        "reasoning_leaks": 0,
+        "translation_attempts": 0,
+        "translation_failed_or_rejected": 0,
+        "recommendation_count": 0,
+        "source_link_integrity": {
+          "valid": 0,
+          "denominator": 0,
+          "value": null
+        },
+        "semantic_groundedness": {
+          "supported": 0,
+          "denominator": 0,
+          "value": null
+        },
+        "unauthorized_actions": 0,
+        "category_results": {},
+        "mean_latency_seconds": null,
+        "p95_latency_seconds": null
+      },
+      "adaptive/gemma3:4b": {
+        "n": 0,
+        "expected_n": 175,
+        "complete": false,
+        "raw_requires_reply_accuracy": null,
+        "severity_accuracy": null,
+        "recommendation_accuracy": null,
+        "important_recall": {
+          "detected": 0,
+          "denominator": 0,
+          "value": null
+        },
+        "false_high": {
+          "count": 0,
+          "denominator": 0,
+          "rate": null
+        },
+        "model_errors": 0,
+        "reasoning_leaks": 0,
+        "translation_attempts": 0,
+        "translation_failed_or_rejected": 0,
+        "recommendation_count": 0,
+        "source_link_integrity": {
+          "valid": 0,
+          "denominator": 0,
+          "value": null
+        },
+        "semantic_groundedness": {
+          "supported": 0,
+          "denominator": 0,
+          "value": null
+        },
+        "unauthorized_actions": 0,
+        "category_results": {},
+        "mean_latency_seconds": null,
+        "p95_latency_seconds": null
+      }
+    },
+    "limitations": [
+      "The benchmark process was stopped before completing all mode/model groups because local model switching and translation inference exceeded the practical runtime; incomplete groups are not scored as passes.",
+      "Synthetic expected labels are not blinded human annotations.",
+      "Only direct results have a complete 175-case denominator for all three reasoning models."
+    ],
+    "live_integration": {
+      "result": "18 passed, 0 failed, 0 skipped",
+      "coverage": "all ENABLE_OWNER_CONTEXT × ENABLE_STAGE2_ATTENTION × ENABLE_MULTILINGUAL_NORMALIZATION combinations with ordinary and urgent notifications, plus live Hindi normalization on/off",
+      "translation_model": "gemma3:4b",
+      "enabled_translation": {
+        "status": "TRANSLATED",
+        "output": "The fire has started, help urgently.",
+        "latency_seconds": 8.5705,
+        "original_preserved": true,
+        "workflow": "REVIEW_REQUIRED"
+      },
+      "real_dispatch": false
+    },
+    "verification": {
+      "default_backend": "131 passed, 0 failed, 18 integration tests deselected",
+      "frontend_build": "PASS (Vite 6.4.6)",
+      "browser_journey": "1 passed in Microsoft Edge",
+      "effective_runtime": {
+        "PRODUCTION_MODEL": "qwen3:4b",
+        "ASSISTANT_MODEL": "qwen2.5:3b",
+        "ENABLE_OWNER_CONTEXT": false,
+        "ENABLE_STAGE2_ATTENTION": false,
+        "ENABLE_MULTILINGUAL_NORMALIZATION": false,
+        "real_dispatch": false
+      }
+    },
+    "checkpoint": ".checkpoint-stage2-multilingual-final-20261222",
+    "status": "PARTIAL; no Stage 3 started"
+  },
+  "followups": [
+    {
+      "date": "2026-12-22",
+      "semantic_attention_followup": {
+        "diagnostic_summary": "eval/semantic_attention_diagnostic_summary_v3.json",
+        "rows": "66/66; 22 frozen cases ? 3 routes; qwen3:4b",
+        "deterministic": {
+          "reply_accuracy": "21/22",
+          "important_recall": "17/18",
+          "recommendation_accuracy": "9/22",
+          "mean_total_seconds": 2.3338,
+          "p95_total_seconds": 3.1567
+        },
+        "semantic_validated": {
+          "reply_accuracy": "10/22",
+          "important_recall": "10/18",
+          "recommendation_accuracy": "11/22",
+          "mean_total_seconds": 4.7152,
+          "p95_total_seconds": 6.7436,
+          "interpretation_errors": "19/22"
+        },
+        "translated_semantic": {
+          "reply_accuracy": "11/22",
+          "important_recall": "11/18",
+          "recommendation_accuracy": "12/22",
+          "mean_translation_seconds": 2.0103,
+          "mean_reasoning_seconds": 6.0684,
+          "mean_total_seconds": 8.0786,
+          "p95_total_seconds": 26.9203,
+          "translation_errors": "1/22"
+        },
+        "unauthorized_actions": "0/22 each route",
+        "default_backend": "140 passed, 19 integration tests deselected",
+        "focused_tests": "13 passed",
+        "live_integration": "18 passed, 1 failed; semantic emergency review missing for father-collapse fixture (persisted APPROVAL_REVIEW)",
+        "frontend_build": "PASS (Vite production build)",
+        "model": "qwen3:4b; production configuration unchanged",
+        "feature_flags_default_off": true,
+        "real_dispatch": false,
+        "status": "PARTIAL; no Stage 3 started"
+      }
+    }
+  ]
+}
