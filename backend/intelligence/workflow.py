@@ -104,11 +104,12 @@ def analyze_node(state):
     result = analyze_message(state.get("conversation_context", ""), latest_text)
     semantic_bundle = None
     if ENABLE_STAGE2_ATTENTION and ENABLE_SEMANTIC_ATTENTION:
-        from intelligence.semantic_attention import build_context_evidence, propose_attention, validate_proposal
+        from intelligence.semantic_attention import (build_context_evidence, propose_attention_compact,
+                                                     validate_proposal)
         context_evidence = build_context_evidence(state.get("conversation_context", ""),
             state.get("source_message_ids", []), [message.get("_id") for message in messages],
             state.get("conversation_id"))
-        semantic_bundle = propose_attention(messages, state.get("conversation_context", ""),
+        semantic_bundle = propose_attention_compact(messages, state.get("conversation_context", ""),
             context_evidence, records,
             messages[-1].get("capture_provenance", {}).get("completeness", "UNKNOWN"))
         semantic_bundle["validation"] = validate_proposal(semantic_bundle, messages,

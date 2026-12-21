@@ -2,7 +2,8 @@ from bson import ObjectId
 
 from config.database import database
 from intelligence.schemas import MessageAnalysis
-from intelligence.semantic_attention import validate_proposal
+from intelligence.semantic_attention import (CompactSemanticAttention, propose_attention_compact,
+                                             validate_proposal)
 from services import attention_service as attention
 
 
@@ -39,9 +40,9 @@ def _bundle(message, *, emergency="MEDICAL", quote=None, urgency="UNKNOWN", dead
 
 def test_verified_semantic_evidence_can_create_review_without_keyword_hit(monkeypatch):
     monkeypatch.setattr(attention.buffer_settings,"ENABLE_STAGE2_ATTENTION",True)
-    text="My dad collapsed and says breathing feels very strange."
+    text="My father has stopped answering and his breathing sounds strange."
     message,_=_message(text)
-    bundle=_bundle(message,quote="dad collapsed and says breathing feels very strange")
+    bundle=_bundle(message,quote="stopped answering and his breathing sounds strange")
     decision=attention.interpret(message,_analysis(),"REVIEW_REQUIRED",bundle)
     assert decision["kind"]=="EMERGENCY_REVIEW"
     assert decision["severity"]=="MEDIUM"  # semantics can request review, not claim certainty
@@ -63,9 +64,9 @@ def test_deterministic_high_risk_safeguard_wins_over_semantic_downgrade():
 
 
 def test_semantic_emergency_escalates_generic_reply_review():
-    text="My dad collapsed and says breathing feels very strange."
+    text="My father has stopped answering and his breathing sounds strange."
     message,_=_message(text)
-    bundle=_bundle(message,quote="dad collapsed and says breathing feels very strange")
+    bundle=_bundle(message,quote="stopped answering and his breathing sounds strange")
     decision=attention.interpret(message,_analysis(reply=True),"REVIEW_REQUIRED",bundle)
     assert decision["kind"]=="EMERGENCY_REVIEW"
     assert decision["severity"]=="MEDIUM"
@@ -111,3 +112,24 @@ def test_semantic_recommendation_cannot_turn_into_an_authorized_action():
     assert decision["kind"]=="APPROVAL_REVIEW"
     assert decision["severity"]=="LOW"
     assert decision.get("authorized_action",False) is False
+
+
+def test_compact_semantic_schema_maps_exact_quotes_to_persisted_message_ids(monkeypatch):
+    text="My father collapsed and is not breathing normally."
+    message,cid=_message(text)
+    class FakeChain:
+        def invoke(self, _):
+            return CompactSemanticAttention(intent="REQUEST",requires_reply=True,
+                emergency="CLEAR",security_risk=False,deadline=False,urgency="HIGH",
+                importance="HIGH",owner_relevance="YES",context_sufficiency="SUFFICIENT",
+                evidence_quotes=["father collapsed and is not breathing normally"])
+    from intelligence import semantic_attention
+    monkeypatch.setattr(semantic_attention,"_compact_chain",lambda _model:FakeChain())
+    bundle=propose_attention_compact([message],"",[],[],"INCOMPLETE",model="test")
+    assert bundle["schema"]=="compact_v1"
+    assert bundle["proposal"]["emergency_type"]=="OTHER"
+    assert bundle["proposal"]["evidence"]==[{
+        "source":"original","message_id":str(message["_id"]),
+        "quote":"father collapsed and is not breathing normally"}]
+    validation=validate_proposal(bundle,[message],cid,context_evidence=[])
+    assert validation["valid"]

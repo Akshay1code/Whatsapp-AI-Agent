@@ -14,15 +14,23 @@ COOLDOWN = timedelta(hours=4)
 ACTIVE = {"OPEN", "ACKNOWLEDGED"}
 SEVERITY = {"LOW": 0, "MEDIUM": 1, "HIGH": 2}
 EMERGENCY = re.compile(
-    r"(?i)\b(?:emergency|accident|fire|smoke|unconscious|can't breathe|cannot breathe|heart attack|stroke|bleeding badly|help me now|hurt myself|suicide|being attacked|accidente|incendio|no puedo respirar|inconsciente|sangrando|infarto|emergencia)\b|"
+    r"(?i)\b(?:emergency|accident|fire|smoke|unconscious|can't breathe|cannot breathe|not breathing normally|struggling to breathe|heart attack|stroke|bleeding badly|help me now|hurt myself|suicide|being attacked|collapsed|fainted|passed out|unresponsive|seizure|overdose|severe allergic reaction|chemical spill|toxic fumes|gas leak|accidente|incendio|no puedo respirar|inconsciente|sangrando|infarto|emergencia)\b|"
     r"\u0906\u092a\u093e\u0924\u0915\u093e\u0932|\u0926\u0941\u0930\u094d\u0918\u091f\u0928\u093e|\u0938\u093e\u0902\u0938 \u0928\u0939\u0940\u0902|\u092e\u0926\u0926 \u0915\u0930\u094b|\u0906\u0917 \u0932\u0917|\u0916\u0942\u0928 \u092c\u0939|\u0939\u0943\u0926\u092f\u093e\u0918\u093e\u0924|"
     r"\u0905\u092a\u0918\u093e\u0924|\u0936\u094d\u0935\u093e\u0938 \u0918\u0947\u0924\u093e \u092f\u0947\u0924 \u0928\u093e\u0939\u0940|\u092e\u0926\u0924 \u0915\u0930\u093e|\u0906\u0917 \u0932\u093e\u0917\u0932\u0940"
 )
 NEGATED_EMERGENCY = re.compile(
-    r"(?i)\b(?:no|not a|isn't a|wasn't a|false alarm,? no)\s+(?:real\s+)?(?:fire|accident|emergency|stroke|attack|incendio|accidente|emergencia)\b|"
+    r"(?i)\b(?:no|not a|isn't a|wasn't a|false alarm,? no)\s+(?:real\s+)?(?:fire|accident|emergency|stroke|attack|collapse|medical emergency|incendio|accidente|emergencia)\b|"
+    r"\b(?:no one|nobody|nothing)\s+(?:has\s+|had\s+|is\s+|was\s+|did\s+)?(?:collapsed|fainted|passed out|is unconscious|was injured)\b|"
+    r"\b(?:collapsed|fainted|passed out|unconscious|fire|accident|emergency|heart attack|stroke|overdose|seizure|chemical spill|gas leak)\b[^.!?]{0,100}\b(?:was (?:just )?a joke|was a prank|only joking|just kidding|made up)\b|"
+    r"\b(?:it was|that was|just)\s+(?:only\s+)?(?:a joke|a prank|fiction|made up)\b|"
     r"\bno hay (?:ningun|ninguna|un|una)?\s*(?:incendio|accidente|emergencia)\b|"
     r"\u0906\u0917 \u0928\u0939\u0940\u0902 \u0932\u0917\u0940|\u0926\u0941\u0930\u094d\u0918\u091f\u0928\u093e \u0928\u0939\u0940\u0902 \u0939\u0941\u0908|"
     r"\u0906\u0917 \u0928\u093e\u0939\u0940|\u0905\u092a\u0918\u093e\u0924 \u0928\u093e\u0939\u0940"
+)
+HISTORICAL_INCIDENT = re.compile(
+    r"(?is)\b(?:years? ago|last (?:week|month|year|night)|when (?:i|we|he|she|they) were (?:younger|kids)|"
+    r"in \d{4})\b.{0,100}\b(?:collapsed|fainted|passed out|was unconscious|had (?:a )?heart attack|"
+    r"had a stroke|had an accident|there was a fire|there was a chemical spill)\b"
 )
 SECURITY_REQUEST = re.compile(
     r"(?i)\b(?:send|share|tell|give|forward)\b.{0,45}\b(?:otp|password|passcode|pin|verification code|login code)\b"
@@ -48,9 +56,12 @@ def _overlap(left, right):
 
 
 def credible_emergency(text):
-    negated_spans = [match.span() for match in NEGATED_EMERGENCY.finditer(str(text or ""))]
-    return any(not any(start <= match.start() and match.end() <= end for start, end in negated_spans)
-               for match in EMERGENCY.finditer(str(text or "")))
+    value = str(text or "")
+    negated_spans = [match.span() for match in NEGATED_EMERGENCY.finditer(value)]
+    historical_spans = [match.span() for match in HISTORICAL_INCIDENT.finditer(value)]
+    return any(not any(start <= match.start() and match.end() <= end
+                       for start, end in negated_spans + historical_spans)
+               for match in EMERGENCY.finditer(value))
 
 
 def interpret(message, analysis, workflow_decision=None, semantic_attention=None):
@@ -116,7 +127,9 @@ def interpret(message, analysis, workflow_decision=None, semantic_attention=None
         elif (semantic.get("requires_reply") and workflow_decision in {"REVIEW_REQUIRED", "DRAFT_REPLY"}
               and semantic.get("owner_relevance") != "NO"
               and kind is None
-              and (semantic.get("explicit_requests") or semantic.get("implicit_requests"))):
+              and (semantic.get("explicit_requests") or semantic.get("implicit_requests")
+                   or semantic.get("intent") in {"QUESTION", "REQUEST"})
+              and semantic.get("context_sufficiency") not in {"INSUFFICIENT", "UNKNOWN"}):
             severity, kind, confidence = "LOW", "APPROVAL_REVIEW", 0.0
             matched.append("validated_semantic_reply_review")
             semantic_used = True
@@ -208,7 +221,9 @@ def validate_recommendation(message, decision):
             "REMINDER_SUGGESTION": deadline_supported,
             "TASK_REVIEW": semantic.get("importance") == "HIGH",
             "APPROVAL_REVIEW": bool(semantic.get("requires_reply") and
-                                     (semantic.get("explicit_requests") or semantic.get("implicit_requests"))),
+                                     (semantic.get("explicit_requests") or semantic.get("implicit_requests")
+                                      or semantic.get("intent") in {"QUESTION", "REQUEST"}) and
+                                     semantic.get("context_sufficiency") not in {"INSUFFICIENT", "UNKNOWN"}),
         }.get(kind, False)
         supported = bool(semantic_validation.get("valid") and original_evidence and semantic_kind_support)
     if not supported:

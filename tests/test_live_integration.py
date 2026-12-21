@@ -259,8 +259,8 @@ def test_multilingual_normalization_persists_original_and_runs_in_pipeline(norma
            "normalized_text": metadata.get("normalized_text")})
 
 
-def test_opt_in_semantic_attention_changes_review_and_persists_evidence(monkeypatch):
-    """Real local model checks a deterministic-rule miss through the workflow."""
+def test_compact_semantics_and_medical_deterministic_safeguard_persist(monkeypatch):
+    """Real local inference is persisted while deterministic emergency policy holds."""
     from bson import ObjectId
     from config import buffer_settings
     from config.database import database
@@ -292,8 +292,9 @@ def test_opt_in_semantic_attention_changes_review_and_persists_evidence(monkeypa
     item=database.attention_items.find_one({"source_message_ids":str(mid)})
     assert saved["content"]==original
     assert analysis and analysis.get("semantic_attention",{}).get("proposal")
+    assert analysis["semantic_attention"].get("schema")=="compact_v1"
     assert item and item["kind"]=="EMERGENCY_REVIEW"
-    assert item["severity"] in {"MEDIUM","HIGH"}
+    assert item["severity"]=="HIGH"
     assert item["authorized_action"] is False
     print({"semantic_attention_enabled":True,"model":model,"workflow_decision":result.get("decision"),
            "semantic_proposal":analysis["semantic_attention"]["proposal"],

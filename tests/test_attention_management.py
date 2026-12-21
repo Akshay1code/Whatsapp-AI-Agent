@@ -46,6 +46,34 @@ def test_credible_emergency_is_not_suppressed_by_casual_history():
     assert result["kind"] == "EMERGENCY_REVIEW"
 
 
+@pytest.mark.parametrize("message", [
+    "My father collapsed and is not breathing normally.",
+    "Smoke and fire are spreading through the building.",
+    "There is a chemical spill and several people are coughing.",
+    "Someone nearby has fainted; please get help.",
+    "The message says, ‘My father collapsed and cannot breathe.’",
+])
+def test_general_medical_fire_chemical_and_quoted_emergencies_are_credible(message):
+    assert attention.credible_emergency(message)
+
+
+def test_indirect_collapse_emergency_is_high_without_semantic_model():
+    result=attention.interpret({"content":"My father collapsed and is not breathing normally.",
+                                "conversation_id":ObjectId()},analysis())
+    assert result["severity"]=="HIGH"
+    assert result["kind"]=="EMERGENCY_REVIEW"
+
+
+@pytest.mark.parametrize("message", [
+    "No one collapsed; it was a false alarm.",
+    "Years ago my uncle collapsed during a race, but he recovered.",
+    "He said he had a heart attack, then clarified it was just a joke.",
+    "Last year there was a chemical spill, but cleanup finished that day.",
+])
+def test_negated_historical_and_joke_incidents_are_not_current_emergencies(message):
+    assert not attention.credible_emergency(message)
+
+
 def test_explicit_urgency_signal_is_deterministic_and_security_is_not_malice():
     urgent = attention.interpret({"content": "Urgent, can you review the lab report?",
                                   "conversation_id": ObjectId()}, analysis(priority="LOW"))
