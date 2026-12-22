@@ -1,0 +1,216 @@
+{
+  "model": "ai4bharat/indictrans2-indic-en-dist-200M",
+  "revision": "d66a2122ad6d28184f3dc3797b652bd80ae3f65f",
+  "cases": 28,
+  "route_rows": 112,
+  "model_load_seconds": 0.614,
+  "gemma_warmup_seconds": 7.807,
+  "cpu_rss_before_load_bytes": 424341504,
+  "cpu_rss_after_load_bytes": 508194816,
+  "cpu_rss_delta_bytes": 83853312,
+  "vram_before_mib": "0, 6144",
+  "vram_after_mib": "3689, 6144",
+  "cuda_available": false,
+  "routes": {
+    "original": {
+      "n": 28,
+      "mean_inference_seconds": 1.4362,
+      "p95_seconds": 2.3732,
+      "measured_model_calls": 28
+    },
+    "entity_masked": {
+      "n": 28,
+      "mean_inference_seconds": 1.7873,
+      "p95_seconds": 3.1806,
+      "measured_model_calls": 28
+    },
+    "structured_sidecar": {
+      "n": 28,
+      "mean_processing_seconds": 0.0004,
+      "p95_seconds": 0.0004,
+      "processed_cases": 28
+    },
+    "gemma3:4b": {
+      "n": 28,
+      "mean_inference_seconds": 0.742,
+      "p95_seconds": 1.1085,
+      "measured_model_calls": 18,
+      "reused_prior_gemma_outputs": 10,
+      "fresh_local_gemma_calls": 18,
+      "latency_denominator": 18
+    }
+  },
+  "results_path": "D:\\Projects\\WhatApp-AI-Agent\\eval\\indictrans2_entity_protection_results_20261222.jsonl",
+  "entity_protection_validated": {
+    "entity_masked": 28,
+    "structured_sidecar_entity_validated": 28,
+    "structured_sidecar_temporal_uncertainty_cases": 2,
+    "denominator": 28
+  },
+  "manual_metrics": {
+    "original": {
+      "meaning_preserved": {
+        "passed": 16,
+        "uncertain": 0,
+        "failed": 12,
+        "denominator": 28
+      },
+      "entity_values_exact": {
+        "passed": 30,
+        "denominator": 41
+      },
+      "critical_emergency_recall": {
+        "passed": 5,
+        "denominator": 5
+      },
+      "negation_preserved": {
+        "passed": 12,
+        "denominator": 12
+      },
+      "explicit_period_preserved": {
+        "passed": 10,
+        "denominator": 10
+      }
+    },
+    "entity_masked": {
+      "meaning_preserved": {
+        "passed": 24,
+        "uncertain": 2,
+        "failed": 2,
+        "denominator": 28
+      },
+      "entity_values_exact": {
+        "passed": 41,
+        "denominator": 41
+      },
+      "critical_emergency_recall": {
+        "passed": 5,
+        "denominator": 5
+      },
+      "negation_preserved": {
+        "passed": 12,
+        "denominator": 12
+      },
+      "explicit_period_preserved": {
+        "passed": 8,
+        "denominator": 10
+      }
+    },
+    "structured_sidecar": {
+      "meaning_preserved": {
+        "passed": 24,
+        "uncertain": 2,
+        "failed": 2,
+        "denominator": 28
+      },
+      "entity_values_exact": {
+        "passed": 41,
+        "denominator": 41
+      },
+      "critical_emergency_recall": {
+        "passed": 5,
+        "denominator": 5
+      },
+      "negation_preserved": {
+        "passed": 12,
+        "denominator": 12
+      },
+      "explicit_period_preserved": {
+        "passed": 10,
+        "denominator": 10
+      }
+    },
+    "gemma3:4b": {
+      "meaning_preserved": {
+        "passed": 24,
+        "uncertain": 2,
+        "failed": 2,
+        "denominator": 28
+      },
+      "entity_values_exact": {
+        "passed": 39,
+        "denominator": 41
+      },
+      "critical_emergency_recall": {
+        "passed": 5,
+        "denominator": 5
+      },
+      "negation_preserved": {
+        "passed": 11,
+        "denominator": 12
+      },
+      "explicit_period_preserved": {
+        "passed": 8,
+        "denominator": 10
+      }
+    }
+  },
+  "fresh_cases": 8,
+  "previous_diagnostic_cases": 20,
+  "entity_occurrences": 41,
+  "review_limitations": "Single manual reviewer; 20 previous cases plus 8 fresh synthetic cases; no broad language coverage; entity typing uses heuristic proximity rules; results do not establish production readiness.",
+  "resources": {
+    "indictrans2_device": "CPU",
+    "indictrans2_cuda_available": false,
+    "process_rss_delta_bytes": 83853312,
+    "vram_before_gemma": "0 MiB / 6144 MiB",
+    "vram_after_gemma": "3689 MiB / 6144 MiB",
+    "vram_after_ollama_stop": "0 MiB / 6144 MiB",
+    "gemma_model_load_time_included_separately": 7.807
+  },
+  "preprocessing_root_cause": "IndicNLP DevanagariNormalizer regex matches ASCII time digits and substitutes a literal backslash-one plus visarga before tokenization. Short clock strings were excluded from toolkit numeric placeholders; model generation then consumes malformed text. See indictrans2_preprocessing_trace_20261222.json.",
+  "approach_comparison": {
+    "original": "Raw source through current official toolkit; five of six diagnostic cases have short-time corruption, while the 10:30/11:15 case was protected by built-in placeholders but remained incomplete Hinglish.",
+    "entity_masked": "All extracted numerical spans replaced with distinct long numeric sentinels that trigger official toolkit ID placeholders. Sentinel counts and entity types/values checked after restoration.",
+    "structured_sidecar": "Raw model sees the original source; an independently extracted source entity ledger validates count/type/order and restores only one-to-one aligned values. Failed alignment rejects; Hindi kal cases carry temporal uncertainty.",
+    "gemma": "Ten prior outputs reused; 18 additional fresh local Gemma 3:4b calls made with the prior translation prompt."
+  },
+  "representative_examples": [
+    {
+      "id": "TR03",
+      "original": "Amit, see you tomorrow at 1: 30 pm in room 204.",
+      "entity_masked": "Amit, meet at room 204 at 5:30 last evening.",
+      "structured_sidecar": "Amit, see you tomorrow at 5:30 pm in room 204.",
+      "gemma": "Amit, let's meet at room 204 at 5:30 PM tomorrow.",
+      "note": "Masking preserves clock digits but changes the relative-day wording; the sidecar retains the sentence and repairs the time. Hindi kal remains uncertain."
+    },
+    {
+      "id": "TR10",
+      "original": "The meeting has not been cancelled today, just rescheduled from\\ 1: 15 to\\ 1: 00.",
+      "entity_masked": "The meeting has not been canceled today, just changed the time from 4:15 to 5:00.",
+      "structured_sidecar": "The meeting has not been cancelled today, just rescheduled from 4:15 to 5:00.",
+      "gemma": "The meeting is not cancelled, it\u2019s just been rescheduled to 4:15 to 5:00.",
+      "note": "Both protection paths preserve both clock endpoints and the meeting negation."
+    },
+    {
+      "id": "IEF07",
+      "original": "Meet the lamp at gate 2 at 21:45; don't forget code 7641.",
+      "entity_masked": "Meet the lamp at the gate 2 at 21:45; don't forget the code 7641.",
+      "structured_sidecar": "Meet the lamp at gate 2 at 21:45; don't forget code 7641.",
+      "gemma": "Meet Deepak at Gate 2 at 9:45 PM; don't forget code 7641.",
+      "note": "Numeric restoration cannot repair IndicTrans2 interpreting Deepak as lamp."
+    }
+  ],
+  "production_integration": false,
+  "production_configuration_changed": false,
+  "whatsapp_dispatch_enabled": false,
+  "romanized_marathi": "Separate exploratory route remains unsupported by official mar_Latn tag; no transliteration attempted.",
+  "gemma_runtime": {
+    "model": "gemma3:4b",
+    "measured_new_calls": 18,
+    "reused_existing_outputs": 10,
+    "warmup_seconds": 7.807,
+    "mean_seconds": 0.742,
+    "p95_seconds": 1.1085,
+    "vram_after_gemma_mib": 3689,
+    "vram_after_stop_mib": 0
+  },
+  "dependencies_used": {
+    "IndicTransToolkit": "1.1.1",
+    "indic-nlp-library-itt": "0.1.1",
+    "transformers": "4.57.6 (isolated temp dependency target)",
+    "torch": "2.15.0",
+    "device": "CPU for IndicTrans2"
+  },
+  "acceptance": "Experimental entity protection improved exact entity values to 41/41 and matched Gemma on confirmed semantic cases (24/28, plus 2 uncertain), but name interpretation and mixed-script completeness remain. Not integrated into application."
+}
