@@ -1,8 +1,9 @@
-"""Single-process, simulation-only approval and delivery service."""
+"""Single-process approval and device delivery service."""
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from threading import RLock
 from uuid import uuid4
+import os
 
 from pymongo import ReturnDocument
 from werkzeug.exceptions import Conflict, NotFound, BadRequest
@@ -23,6 +24,14 @@ def now():
     return datetime.now(timezone.utc)
 
 
+def real_dispatch_allowed(draft):
+    title = os.getenv("WHATSAPP_TEST_CONTACT_TITLE", "")
+    return (os.getenv("ENABLE_WHATSAPP_TEST_DISPATCH") == "true"
+            and bool(title) and draft.get("notification_title") == title
+            and bool(draft.get("notification_text"))
+            and settings()["mode"] == "HUMAN_APPROVAL")
+
+
 def settings():
     values = db.settings.find_one({"_id": "global"}, {"_id": 0}) or {}
     instruction = values.get("instruction")
@@ -33,7 +42,7 @@ def settings():
             changes = {"instruction":instruction["prior_rule"],"last_instruction":instruction}
         db.settings.update_one({"_id":"global","instruction.id":instruction["id"],"instruction.status":"ACTIVE"},{"$set":changes})
         values.update(changes)
-    return {**DEFAULTS, **values, "simulation": True}
+    return {**DEFAULTS, **values}
 
 
 def restrict(ids=None, clear=False):
@@ -64,7 +73,7 @@ def restrict(ids=None, clear=False):
 
 
 def configure(data):
-    if not data or data.keys() - (DEFAULTS.keys() - {"simulation"}):
+    if not data or data.keys() - DEFAULTS.keys():
         raise BadRequest()
     for key, value in data.items():
         if type(value) is not type(DEFAULTS[key]):
@@ -89,6 +98,8 @@ def configure(data):
 
 
 def permitted(draft):
+    if not draft.get("simulation", True) and not real_dispatch_allowed(draft):
+        return False
     cfg = settings()
     cid = draft["conversation_id"]
     rule = cfg.get("instruction", {})
@@ -119,12 +130,14 @@ def permitted(draft):
     if len(messages) != len(sources):
         return False
     for item in messages:
-        if (item.get("recipient_reference") != draft["recipient_reference"] or
+        if draft.get("manual_notification_match") and item.get("notification_title") != draft.get("notification_title"):
+            return False
+        if (item.get("recipient_reference") != draft["recipient_reference"] and not draft.get("manual_notification_match") or
                 is_sensitive(item.get("content")) or risky(item.get("content"))):
             return False
-        if item["_id"] == draft["message_id"] and item.get("notification_id") != draft["notification_id"]:
+        if item["_id"] == draft["message_id"] and item.get("notification_id") != draft["notification_id"] and not draft.get("manual_notification_match"):
             return False
-    last = db.messages.find_one({"conversation_id": cid, "notification_id": {"$type": "string"}},
+    last = db.messages.find_one({"conversation_id": cid, "direction": {"$ne": "outgoing"}},
                                 sort=[("received_at", -1), ("_id", -1)])
     return bool(last and last["_id"] == draft["message_id"] and
                 last["received_at"].replace(tzinfo=timezone.utc) > now() - timedelta(hours=24))
@@ -144,7 +157,9 @@ def approve(key, payload):
         draft = drafts.find_one({"_id": key})
         if not draft:
             raise NotFound()
-        if payload.keys() != {"version", "approved_reply", "approval_status"}:
+        if payload.keys() - {"version", "approved_reply", "approval_status", "delivery_mode"} or not {"version", "approved_reply", "approval_status"} <= payload.keys():
+            raise BadRequest()
+        if "delivery_mode" in payload and payload["delivery_mode"] not in ("WHATSAPP", "SIMULATION"):
             raise BadRequest()
         if (type(payload.get("version")) is not int or payload["version"] != draft.get("version")
                 or payload.get("approved_reply") != draft["generated_reply"]):
@@ -152,16 +167,37 @@ def approve(key, payload):
         if draft.get("dispatch_id"):
             sweep()
             return drafts.find_one({"_id": key})
-        if not draft.get("notification_id") or not draft.get("recipient_reference") or not permitted(draft):
+        simulation = payload.get("delivery_mode", "SIMULATION" if settings()["simulation"] else "WHATSAPP") == "SIMULATION"
+        source = db.messages.find_one({"_id": draft["message_id"], "conversation_id": draft["conversation_id"]}) or {}
+        matching = {k: source.get(k) for k in ("notification_title", "notification_text")}
+        if not simulation:
+            draft.update(matching, simulation=False)
+            if not real_dispatch_allowed(draft):
+                raise Conflict(description="Real dispatch is disabled or this notification is outside the single allowlisted test contact. Draft retained for manual sending.")
+            if source.get("conversation_type") != "PERSONAL":
+                raise Conflict(description="Only a personal test-contact notification can be dispatched.")
+            if not draft.get("recipient_reference") or not draft.get("notification_id"):
+                matching.update(manual_notification_match=True,
+                                recipient_reference="test:" + str(draft["conversation_id"]),
+                                notification_id="capture:" + str(draft["message_id"]))
+                draft.update(matching)
+        if not draft.get("notification_id") or not draft.get("recipient_reference"):
+            raise Conflict(description="Cannot send this draft: the incoming MacroDroid notification has no recipient_reference or notification_id. Configure both identifiers on the phone and receive a new message.")
+        profile = db.contact_profiles.find_one({"conversation_id": draft["conversation_id"]}) or {}
+        if profile.get("user_verified") is not True or profile.get("reply_allowed") is not True:
+            raise Conflict(description="Verify this contact and enable replies in its contact settings before approving.")
+        if not permitted(draft):
             raise Conflict()
         if drafts.count_documents({"delivery_status": {"$in": ["QUEUED", "CLAIMED"]}}, limit=500) >= 500:
             raise Conflict()
         stamp = now()
         changes = dict(approval_status="APPROVED", approved_reply=payload["approved_reply"],
                        approved_version=payload["version"], dispatch_id=uuid4().hex, draft_id=key,
-                       delivery_status="QUEUED", attempts=0, simulation=True, updated_at=stamp,
+                       delivery_status="QUEUED", attempts=0,
+                       simulation=(payload["delivery_mode"] == "SIMULATION" if "delivery_mode" in payload else settings()["simulation"]), updated_at=stamp,
                        queued_at=stamp, expires_at=stamp + timedelta(minutes=5),
                        record_kind="approved_draft")
+        changes.update(matching)
         result = drafts.find_one_and_update(
             {"_id": key, "approval_status": "PENDING_APPROVAL", "version": payload["version"],
              "generated_reply": payload["approved_reply"], "created_at": {"$gt": stamp - timedelta(hours=24)}},
@@ -188,11 +224,15 @@ def transition(dispatch_id, data, claim=False):
                 raise Conflict()
             query["claim_id"] = data["claim_id"]
         exact = match == "EXACT" and all(data.get(k) == job[k] for k in ("notification_id", "recipient_reference"))
+        if not job.get("simulation", True):
+            exact = exact and all(data.get(k) == job.get(k) for k in ("notification_title", "notification_text"))
         changes = {"delivery_status": "CANCELLED"}
         if not claim and job["delivery_status"] == data.get("result") and data.get("result") in (
-                "SIMULATED", "FAILED", "UNKNOWN_DELIVERY") and exact:
+                "SIMULATED", "ATTEMPTED", "FAILED", "UNKNOWN_DELIVERY", "NOTIFICATION_UNAVAILABLE") and exact:
             return job
-        if not claim and data.get("result") == "UNKNOWN_DELIVERY":
+        if not claim and exact and data.get("result") in ("UNKNOWN_DELIVERY", "NOTIFICATION_UNAVAILABLE"):
+            changes["delivery_status"] = data["result"]
+        elif not claim and data.get("result") == "UNKNOWN_DELIVERY":
             changes["delivery_status"] = "UNKNOWN_DELIVERY"
         elif exact and permitted(job):
             if claim:
@@ -202,7 +242,7 @@ def transition(dispatch_id, data, claim=False):
                 changes.update(delivery_status="CLAIMED", claim_id=uuid4().hex,
                                claimed_at=now(), lease_until=now() + timedelta(seconds=60), attempts=1)
             else:
-                if data.get("result") not in ("SIMULATED", "FAILED"):
+                if data.get("result") not in (("SIMULATED" if job.get("simulation", True) else "ATTEMPTED"), "FAILED"):
                     raise BadRequest()
                 changes["delivery_status"] = data["result"]
         query["expires_at"] = {"$gt": now()}
@@ -212,6 +252,9 @@ def transition(dispatch_id, data, claim=False):
         if changes["delivery_status"] in ("FAILED","UNKNOWN_DELIVERY","CANCELLED"):
             changes["failure_reason"] = "Target mismatch or permission revoked" if changes["delivery_status"] == "CANCELLED" else "Device reported " + changes["delivery_status"]
         update = {"$set": changes}
+        if changes["delivery_status"] == "ATTEMPTED":
+            changes["record_kind"] = "device_reported_attempt"
+            update["$push"] = {"provenance_history": {"kind": "device_reported_attempt", "at": now()}}
         if changes["delivery_status"] == "SIMULATED":
             changes["record_kind"] = "simulated_dispatch"
             update["$set"]["record_kind"] = "simulated_dispatch"

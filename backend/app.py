@@ -43,6 +43,13 @@ def start_background_workers():
 install(app)
 
 
+@app.after_request
+def notification_status(response):
+    if request.path.rstrip("/") == "/api/notification":
+        print(f"MacroDroid {request.method} /api/notification -> {response.status_code}", flush=True)
+    return response
+
+
 @app.post("/api/notification")
 def notification():
 
@@ -60,6 +67,8 @@ def notification():
         return jsonify(success=False, error="Queue full"), 429
     try:
         parsed_notification = notification_parser(msg)
+        parsed_notification["notification_title"] = msg["sender"]
+        parsed_notification["notification_text"] = msg["message"]
         conversation_name = parsed_notification.get("group_name", parsed_notification["sender_name"])
         display = conversation_name
         if reference:

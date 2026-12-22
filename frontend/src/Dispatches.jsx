@@ -7,7 +7,7 @@ export default function Dispatches() {
   return (
     <section className="card panel">
       <h2>Dispatch history</h2>
-      <p>Simulation only. Approval does not confirm delivery.</p>
+      <p>ATTEMPTED does not confirm delivery. Unavailable or uncertain drafts remain here for manual sending.</p>
       <button onClick={() => set(version + 1)}>Refresh</button>
       <Paged service={service} version={version}>
         {(m) => (

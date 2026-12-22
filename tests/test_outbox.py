@@ -21,6 +21,8 @@ PHONE = {"X-Webhook-Token": "beta-device"}
 def client(monkeypatch):
     monkeypatch.setenv("USER_API_TOKEN", "alpha-user")
     monkeypatch.setenv("DEVICE_TOKEN", "beta-device")
+    monkeypatch.setenv("ENABLE_WHATSAPP_TEST_DISPATCH", "true")
+    monkeypatch.setenv("WHATSAPP_TEST_CONTACT_TITLE", "Same name")
     create_indexes()
     db.settings.update_one({"_id": "global"}, {"$set": auto.DEFAULTS}, upsert=True)
     return app.app.test_client()
@@ -43,7 +45,7 @@ def prepare(client):
     assert draft["record_kind"] == "generated_draft"
     route = "/api/reply-drafts/" + str(draft["_id"])
     body = dict(approval_status="APPROVED", approved_reply="Sunday", version=1)
-    return route, body, profile, dict(match="EXACT", **refs)
+    return route, body, profile, dict(match="EXACT", notification_title="Same name", notification_text="Which day?", **refs)
 
 
 def queue(client):
@@ -74,6 +76,34 @@ def test_races_and_restart(client):
     assert simulated["provenance_history"][-1]["kind"] == "simulated_dispatch"
     assert claim(None).status_code == 409
     assert not db.messages.find_one({"outgoing_verified": True})
+
+
+def test_live_delivery_requires_claim_and_reports_once(client):
+    auto.configure({"simulation": False})
+    path, _, refs = queue(client)
+    claim = client.post(path + "/claim", headers=PHONE, json=refs)
+    assert claim.status_code == 200
+    assert claim.json["simulation"] is False
+    assert claim.json["approved_reply"] == "Sunday"
+    report = dict(refs, claim_id=claim.json["claim_id"], result="ATTEMPTED")
+    assert client.post(path + "/report", headers=PHONE, json=dict(report, claim_id="wrong")).status_code == 409
+    assert client.post(path + "/report", headers=PHONE, json=dict(report, result="SIMULATED")).status_code == 400
+    assert client.post(path + "/report", headers=PHONE, json=dict(report, result="SENT")).status_code == 400
+    assert client.post(path + "/report", headers=PHONE, json=report).json["delivery_status"] == "ATTEMPTED"
+    assert client.post(path + "/report", headers=PHONE, json=report).json["delivery_status"] == "ATTEMPTED"
+    assert client.post(path + "/claim", headers=PHONE, json=refs).status_code == 409
+
+
+def test_explicit_whatsapp_approval(client):
+    route, body, _, refs = prepare(client)
+    result = client.patch(route, headers=USER, json=dict(body, delivery_mode="WHATSAPP"))
+    assert result.status_code == 200
+    job = db.reply_drafts.find_one({"dispatch_id": result.json["dispatch_id"]})
+    assert job["simulation"] is False
+    assert auto.settings()["simulation"] is True
+    claim = client.post("/api/device/" + job["dispatch_id"] + "/claim", headers=PHONE, json=refs)
+    assert claim.json["approved_reply"] == body["approved_reply"]
+    assert claim.json["simulation"] is False
 
 
 @pytest.mark.parametrize("match", ["EXACT","AMBIGUOUS","EXPIRED","MISSING"])
@@ -114,7 +144,8 @@ def test_permissions(client):
     path, _, refs = queue(client)
     assert client.patch("/api/settings", headers=USER, json={"kill_switch": True}).status_code == 200
     assert client.post(path + "/claim", headers=PHONE, json=refs).status_code == 409
-    assert client.patch("/api/settings", headers=USER, json={"simulation": False}).status_code == 400
+    assert client.patch("/api/settings", headers=PHONE, json={"simulation": False}).status_code == 401
+    assert client.patch("/api/settings", headers=USER, json={"simulation": False}).status_code == 200
 
 
 def test_alerts(client):

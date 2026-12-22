@@ -129,6 +129,8 @@ def install(app):
             status = 503
         elif isinstance(exc, ValueError):
             status = 400
+        if isinstance(exc, Conflict) and exc.description != Conflict.description:
+            return jsonify(success=False, error=exc.description), status
         return jsonify(success=False, error={400: "Invalid request", 404: "Not found",
                        409: "Conflict", 413: "Too large", 503: "Unavailable"}.get(status, "Request failed")), status
 
@@ -204,13 +206,24 @@ def dashboard():
                    important=db.message_analysis.count_documents({"analysis.priority":"HIGH"}),
                    pending_jobs=db.analysis_jobs.count_documents({"status":"pending"})+db.analysis_batches.count_documents({"status":"PENDING"}),
                    processing=db.analysis_jobs.count_documents({"status":"processing"})+db.analysis_batches.count_documents({"status":"PROCESSING"}),
-                   approvals=list(auto.drafts.find({"approval_status":"PENDING_APPROVAL"},{"generated_reply":1,"approval_status":1,"created_at":1}).sort("_id",-1).limit(4)),
+                   approvals=list(auto.drafts.find({"approval_status":"PENDING_APPROVAL"},{"generated_reply":1,"approval_status":1,"created_at":1,"version":1}).sort("_id",-1).limit(4)),
                    recent=list(auto.drafts.find({"dispatch_id":{"$exists":True}},{"delivery_status":1,"generated_reply":1,"updated_at":1}).sort("updated_at",-1).limit(4)),
                    activity=list(db.message_analysis.find({},{"decision":1,"decision_reason":1,"created_at":1}).sort("_id",-1).limit(4)),
                    conversations=db.conversations.count_documents({}),
                    messages=db.messages.count_documents({}), alerts=db.alerts.count_documents({"read": False}),
                    pending_tasks=db.tasks.count_documents({"status": "PENDING"}),
                    pending_drafts=db.reply_drafts.count_documents({"approval_status": "PENDING_APPROVAL"}))
+
+
+@api.get("/api/messages/incoming")
+def incoming_messages():
+    # Older notification records predate record_kind and device identifiers.
+    query = {"record_kind": {"$in": ["notification_message", None]},
+             "source": {"$ne": "whatsapp_export"}, "direction": {"$ne": "outgoing"},
+             "$or": [{"record_kind": "notification_message"}, {"notification_count": {"$exists": True}}]}
+    return page(db.messages, query,
+                {"conversation_id": 1, "sender_name": 1, "content": 1,
+                 "message_type": 1, "received_at": 1, "conversation_type": 1})
 
 
 @api.get("/api/conversations")
@@ -444,16 +457,19 @@ def cancel(key):
 def pending():
     auto.sweep()
     return page(auto.drafts, {"delivery_status": "QUEUED"},
-                {"notification_id": 1, "recipient_reference": 1, "dispatch_id": 1, "expires_at": 1})
+                {"notification_id": 1, "recipient_reference": 1, "dispatch_id": 1, "expires_at": 1,
+                 "notification_title": 1, "notification_text": 1, "simulation": 1})
 
 
 @api.post("/api/device/<key>/claim")
 @api.post("/api/device/<key>/report")
 def execution(key):
     job = auto.transition(key, request.json, claim=request.path.endswith("/claim"))
-    result = dict(delivery_status=job["delivery_status"], simulation=True)
+    result = dict(delivery_status=job["delivery_status"], simulation=job.get("simulation", True))
     if job["delivery_status"] == "CLAIMED":
-        result.update(claim_id=job["claim_id"], approved_reply=job["approved_reply"])
+        result.update(claim_id=job["claim_id"], approved_reply=job["approved_reply"],
+                      notification_title=job.get("notification_title"), notification_text=job.get("notification_text"),
+                      lease_until=job["lease_until"])
     return jsonify(success=True, **result)
 
 

@@ -10,6 +10,8 @@ def insert_message(conversation_id, parsed_notification, event_id=None):
         "sender_name": parsed_notification.get("sender_name"),
         "message_type": parsed_notification.get("message_type"),
         "content": parsed_notification.get("content"),
+        "notification_title": parsed_notification.get("notification_title"),
+        "notification_text": parsed_notification.get("notification_text"),
         "pending_buffer": True,
         "recipient_reference": parsed_notification.get("recipient_reference"),
         "notification_id": parsed_notification.get("notification_id"),
