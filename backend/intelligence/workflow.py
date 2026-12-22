@@ -113,7 +113,8 @@ def analyze_node(state):
             context_evidence, records,
             messages[-1].get("capture_provenance", {}).get("completeness", "UNKNOWN"))
         semantic_bundle["validation"] = validate_proposal(semantic_bundle, messages,
-            state.get("conversation_id"), context_evidence=context_evidence)
+            state.get("conversation_id"), context_evidence=context_evidence,
+            normalization_records=records)
     return {"message_analysis": result, "multilingual_normalization": records,
             "semantic_attention": semantic_bundle}
 

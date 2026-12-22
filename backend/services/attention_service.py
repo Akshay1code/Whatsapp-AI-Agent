@@ -212,24 +212,38 @@ def validate_recommendation(message, decision):
             if (ref.get("source") == "original" and ref.get("message_id") == str(mid)
                     and ref.get("quote") and ref["quote"] in text):
                 original_evidence.append(ref)
+        translation_evidence = semantic_validation.get("verified_translation_evidence", [])
         deadline_supported = bool(semantic.get("deadlines")) and all(
             str(deadline).casefold() in text.casefold() for deadline in semantic.get("deadlines", []))
         semantic_kind_support = {
-            "EMERGENCY_REVIEW": semantic.get("emergency_type") not in {None, "NONE"},
-            "SECURITY_REVIEW": bool(semantic.get("security_risks")),
-            "URGENT_REVIEW": semantic.get("urgency") == "HIGH",
-            "REMINDER_SUGGESTION": deadline_supported,
+            "EMERGENCY_REVIEW": (semantic.get("emergency_type") not in {None, "NONE"} and
+                                 (credible_emergency(text) or
+                                  (semantic.get("emergency_type") == "UNCERTAIN" and
+                                   semantic_validation.get("uncertain_emergency_review")))),
+            "SECURITY_REVIEW": (bool(semantic.get("security_risks")) and
+                                bool(semantic_validation.get("semantic_support", {}).get("security"))),
+            "URGENT_REVIEW": (semantic.get("urgency") == "HIGH" and
+                              bool(semantic_validation.get("semantic_support", {}).get("urgency"))),
+            "REMINDER_SUGGESTION": (deadline_supported and
+                                    bool(semantic_validation.get("semantic_support", {}).get("deadline"))),
             "TASK_REVIEW": semantic.get("importance") == "HIGH",
             "APPROVAL_REVIEW": bool(semantic.get("requires_reply") and
                                      (semantic.get("explicit_requests") or semantic.get("implicit_requests")
                                       or semantic.get("intent") in {"QUESTION", "REQUEST"}) and
                                      semantic.get("context_sufficiency") not in {"INSUFFICIENT", "UNKNOWN"}),
         }.get(kind, False)
-        supported = bool(semantic_validation.get("valid") and original_evidence and semantic_kind_support)
+        translation_review_only = bool(
+            semantic_validation.get("translation_review_only") and translation_evidence and
+            kind == "EMERGENCY_REVIEW" and semantic.get("emergency_type") == "UNCERTAIN" and
+            decision.get("severity") == "MEDIUM")
+        supported = bool(semantic_validation.get("valid") and
+                         (original_evidence or translation_review_only) and semantic_kind_support)
     if not supported:
         if decision.get("semantic_used") and semantic_validation.get("uncertain_emergency_review"):
             return True, "SOURCE_LINKED_UNCERTAIN_EMERGENCY_REVIEW"
         return False, "SEMANTIC_EVIDENCE_MISSING"
+    if decision.get("semantic_used") and semantic_validation.get("translation_review_only"):
+        return True, "VERIFIED_TRANSLATION_UNCERTAIN_REVIEW_ONLY"
     return True, "SOURCE_LINKED_SEMANTIC_REVIEW_ONLY" if decision.get("semantic_used") else "SOURCE_LINKED_REVIEW_ONLY"
 
 

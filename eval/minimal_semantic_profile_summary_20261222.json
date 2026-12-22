@@ -1,0 +1,58 @@
+{
+  "cases": 14,
+  "model": "qwen3:4b",
+  "rows": 14,
+  "complete": true,
+  "metrics": {
+    "minimal": {
+      "n": 14,
+      "schema_valid": 14,
+      "risk_accuracy": 12,
+      "requires_reply_accuracy": 13,
+      "evidence_valid": 6,
+      "semantic_accepted": 2,
+      "important_recall": [
+        8,
+        9
+      ],
+      "critical_emergency_recall": [
+        5,
+        5
+      ],
+      "false_high": 0,
+      "recommendation_accuracy": 9,
+      "mean_client_seconds": 1.3266,
+      "p95_client_seconds": 2.1756,
+      "mean_model_load_seconds": 0.0043,
+      "mean_prompt_eval_seconds": 0.0698,
+      "mean_generation_seconds": 1.2378
+    },
+    "compact_existing": {
+      "n": 14,
+      "schema_valid": 14,
+      "risk_accuracy": 8,
+      "requires_reply_accuracy": 8,
+      "evidence_valid": 7,
+      "semantic_accepted": 3,
+      "important_recall": [
+        9,
+        9
+      ],
+      "critical_emergency_recall": [
+        5,
+        5
+      ],
+      "false_high": 0,
+      "recommendation_accuracy": 10,
+      "mean_model_seconds": 3.1465,
+      "mean_total_seconds": 16.8718,
+      "p95_total_seconds": 20.4411
+    }
+  },
+  "measurement_limitations": [
+    "Ollama does not expose per-request queue wait separately; null means unobservable, not zero.",
+    "GPU snapshots are before/after; they do not represent peak utilization. CPU utilization was not sampled.",
+    "Model-load duration comes from Ollama response metadata; prompt/generation durations come from server telemetry.",
+    "Compact metrics are read from the preserved existing run and used as paired reference."
+  ]
+}

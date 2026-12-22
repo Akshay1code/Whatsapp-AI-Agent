@@ -1,0 +1,25 @@
+{
+  "model": "qwen3:4b",
+  "cases": 14,
+  "rows": 14,
+  "complete": true,
+  "schema_valid": 14,
+  "evidence_valid": 4,
+  "semantic_accepted": 1,
+  "recommendation_accuracy": [
+    8,
+    14
+  ],
+  "critical_emergency_recall": [
+    5,
+    5
+  ],
+  "false_high": 0,
+  "total_semantic_path_mean_p95_seconds": [
+    2.7982,
+    3.7629
+  ],
+  "semantic_call_mean_seconds": 2.7975,
+  "validation_policy_mean_seconds": 0.000727,
+  "measurement_note": "Single qwen3:4b tag; kept resident across this replay. This is semantic path latency only; it excludes the separate baseline message-analysis call."
+}

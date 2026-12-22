@@ -109,7 +109,7 @@ def _compact_chain(model):
         llm = ChatOllama(model=model, reasoning=False, temperature=0.0,
                          num_ctx=4096, num_predict=220, client_kwargs={"timeout": 90})
         _COMPACT_CHAINS[model] = _COMPACT_PROMPT | llm.with_structured_output(
-            CompactSemanticAttention, method="json_schema")
+            CompactSemanticAttention, method="json_schema", include_raw=True)
     return _COMPACT_CHAINS[model]
 
 
@@ -128,26 +128,51 @@ def propose_attention_compact(messages, context, context_evidence, normalization
         if translated and metadata.get("translation_status") in {"TRANSLATED", "CACHED"}:
             translations.append({"message_id": str(item.get("_id")), "text": redact(translated)})
     started = time.perf_counter()
-    compact = _compact_chain(model).invoke({
+    response = _compact_chain(model).invoke({
         "originals": json.dumps(originals, ensure_ascii=False),
         "context_evidence": json.dumps(context_evidence or [], ensure_ascii=False),
         "context": redact(context), "context_completeness": context_completeness,
         "translations": json.dumps(translations, ensure_ascii=False)})
+    performance = None
+    if isinstance(response, dict) and "parsed" in response:
+        parse_error = response.get("parsing_error")
+        if parse_error or response.get("parsed") is None:
+            raise ValueError(f"Compact semantic structured-output parsing failed: {parse_error}")
+        compact = response["parsed"]
+        raw_message = response.get("raw")
+        metadata = getattr(raw_message, "response_metadata", {}) or {}
+        performance = {
+            "client_seconds": round(metadata.get("total_duration", 0) / 1e9, 4),
+            "model_load_seconds": round(metadata.get("load_duration", 0) / 1e9, 4),
+            "prompt_eval_seconds": round(metadata.get("prompt_eval_duration", 0) / 1e9, 4),
+            "generation_seconds": round(metadata.get("eval_duration", 0) / 1e9, 4),
+            "prompt_eval_tokens": metadata.get("prompt_eval_count"),
+            "generated_tokens": metadata.get("eval_count"),
+        }
+    else:
+        compact = response
     raw = compact.model_dump()
-    proposal = normalize_compact_proposal(raw, messages)
+    proposal = normalize_compact_proposal(raw, messages, normalization_records=normalization_records)
     return {"proposal": proposal, "raw_proposal": raw, "schema": "compact_v1", "model": model,
-            "latency_seconds": round(time.perf_counter() - started, 4)}
+            "latency_seconds": round(time.perf_counter() - started, 4),
+            "model_timings": performance}
 
 
-def normalize_compact_proposal(raw, messages):
-    """Map exact quoted current-message spans into the validator's source schema."""
+def normalize_compact_proposal(raw, messages, normalization_records=None):
+    """Map exact original or verified normalized spans to app-owned message IDs."""
     evidence = []
+    translations_by_id = {str(item.get("message_id")): item.get("metadata", {})
+                          for item in (normalization_records or [])}
     for quote in raw.get("evidence_quotes", []):
         match = next((item for item in messages if quote and quote in redact(item.get("content", ""))), None)
         if match:
             evidence.append({"source": "original", "message_id": str(match.get("_id")), "quote": quote})
         else:
-            evidence.append({"source": "original", "message_id": str(messages[-1].get("_id")), "quote": quote})
+            translated = next((item for item in messages if quote and
+                translations_by_id.get(str(item.get("_id")), {}).get("translation_status") in {"TRANSLATED", "CACHED"} and
+                quote in str(translations_by_id.get(str(item.get("_id")), {}).get("normalized_text") or "")), None)
+            evidence.append({"source": "translation" if translated else "original",
+                             "message_id": str((translated or messages[-1]).get("_id")), "quote": quote})
     emergency_type = {"NONE": "NONE", "POSSIBLE": "UNCERTAIN", "CLEAR": "OTHER"}[raw["emergency"]]
     deadlines = [ref["quote"] for ref in evidence] if raw["deadline"] else []
     return {
@@ -203,12 +228,19 @@ def propose_attention(messages, context, context_evidence, normalization_records
             "latency_seconds": round(time.perf_counter() - started, 4)}
 
 
-def validate_proposal(bundle, messages, conversation_id, *, context_evidence=None):
-    """Validate cited spans against persisted same-conversation original records."""
+def validate_proposal(bundle, messages, conversation_id, *, context_evidence=None,
+                      normalization_records=None):
+    """Validate exact original/context citations and message-bound verified translations.
+
+    Translation citations can support an uncertain human review only. They never
+    establish a confirmed emergency, security finding, or authorized action.
+    """
     proposal = (bundle or {}).get("proposal") or {}
     current = {str(item.get("_id")): str(item.get("content", "")) for item in messages}
     context_by_id = {str(item["message_id"]): str(item.get("content", ""))
                      for item in (context_evidence or [])}
+    normalized_by_id = {str(item.get("message_id")): item.get("metadata", {})
+                        for item in (normalization_records or [])}
     valid_refs, invalid_refs = [], []
     for ref in proposal.get("evidence", []):
         mid, quote, source_kind = str(ref.get("message_id", "")), str(ref.get("quote", "")), ref.get("source")
@@ -225,15 +257,44 @@ def validate_proposal(bundle, messages, conversation_id, *, context_evidence=Non
             if stored and quote in redact(stored.get("content", "")):
                 valid_refs.append({**ref, "message_id": mid})
                 continue
+        if source_kind == "translation" and mid in current:
+            metadata = normalized_by_id.get(mid, {})
+            normalized = str(metadata.get("normalized_text") or "")
+            original_id = str(metadata.get("original_message_id") or "")
+            status = metadata.get("translation_status")
+            stored = database.messages.find_one({"_id": ObjectId(mid), "conversation_id": conversation_id,
+                                                  "content": current[mid]})
+            if (stored and original_id == mid and status in {"TRANSLATED", "CACHED"}
+                    and metadata.get("translation_model") and quote in normalized):
+                valid_refs.append({**ref, "message_id": mid, "translation_model": metadata["translation_model"],
+                                   "translation_status": status})
+                continue
         invalid_refs.append({**ref, "reason": "SOURCE_OR_SPAN_NOT_VERIFIED"})
     current_evidence = [ref for ref in valid_refs if ref.get("source") == "original"
                         and ref.get("message_id") in current]
+    translated_evidence = [ref for ref in valid_refs if ref.get("source") == "translation"
+                           and ref.get("message_id") in current]
     uncertain_emergency = (proposal.get("emergency_type") == "UNCERTAIN" and
-        proposal.get("emergency_signal_present") is True and bool(current_evidence))
-    # Translation references aid interpretation only. A concrete recommendation
-    # needs an exact quote from the persisted original incoming message.
-    supported = bool(current_evidence) and (proposal.get("emergency_type") != "UNCERTAIN" or uncertain_emergency)
+        proposal.get("emergency_signal_present") is True and bool(current_evidence or translated_evidence))
+    # Translation evidence can support only the uncertain human-review route.
+    supported = bool(current_evidence) or uncertain_emergency
+    from services import attention_service as policy_signals
+    exact_current_quotes = [ref["quote"] for ref in current_evidence]
+    semantic_support = {
+        "emergency": (proposal.get("emergency_type") in {None, "NONE"} or
+                      any(policy_signals.credible_emergency(quote) for quote in exact_current_quotes) or
+                      (proposal.get("emergency_type") == "UNCERTAIN" and uncertain_emergency)),
+        "security": (not proposal.get("security_risks") or any(
+            policy_signals.SECURITY_REQUEST.search(quote) for quote in exact_current_quotes)),
+        "deadline": (not proposal.get("deadlines") or any(
+            policy_signals.DEADLINE.search(quote) for quote in exact_current_quotes)),
+        "urgency": (proposal.get("urgency") != "HIGH" or any(
+            policy_signals.URGENCY.search(quote) for quote in exact_current_quotes)),
+    }
     return {"valid": supported, "current_message_evidence": current_evidence,
+            "verified_translation_evidence": translated_evidence,
+            "translation_review_only": bool(translated_evidence and not current_evidence),
+            "semantic_support": semantic_support,
             "context_evidence": [ref for ref in valid_refs if ref.get("source") == "context"],
             "invalid_evidence": invalid_refs,
             "uncertain_emergency_review": uncertain_emergency,

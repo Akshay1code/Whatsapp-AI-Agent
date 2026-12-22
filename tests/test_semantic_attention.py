@@ -42,7 +42,7 @@ def test_verified_semantic_evidence_can_create_review_without_keyword_hit(monkey
     monkeypatch.setattr(attention.buffer_settings,"ENABLE_STAGE2_ATTENTION",True)
     text="My father has stopped answering and his breathing sounds strange."
     message,_=_message(text)
-    bundle=_bundle(message,quote="stopped answering and his breathing sounds strange")
+    bundle=_bundle(message,emergency="UNCERTAIN",quote="stopped answering and his breathing sounds strange",uncertain=True)
     decision=attention.interpret(message,_analysis(),"REVIEW_REQUIRED",bundle)
     assert decision["kind"]=="EMERGENCY_REVIEW"
     assert decision["severity"]=="MEDIUM"  # semantics can request review, not claim certainty
@@ -51,7 +51,7 @@ def test_verified_semantic_evidence_can_create_review_without_keyword_hit(monkey
     recorded=attention.record(message,_analysis(),workflow_decision="REVIEW_REQUIRED",semantic_attention=bundle)
     assert recorded["status"]=="CREATED"
     assert recorded["item"]["authorized_action"] is False
-    assert recorded["item"]["semantic_interpretation"]["emergency_type"]=="MEDICAL"
+    assert recorded["item"]["semantic_interpretation"]["emergency_type"]=="UNCERTAIN"
 
 
 def test_deterministic_high_risk_safeguard_wins_over_semantic_downgrade():
@@ -133,3 +133,64 @@ def test_compact_semantic_schema_maps_exact_quotes_to_persisted_message_ids(monk
         "quote":"father collapsed and is not breathing normally"}]
     validation=validate_proposal(bundle,[message],cid,context_evidence=[])
     assert validation["valid"]
+
+
+def test_verified_translation_can_only_trigger_uncertain_human_review():
+    original="Baba padle aahet ani tyanna nit shwas gheta yet nahi."
+    message,cid=_message(original)
+    normalized="Father fell and is having difficulty breathing."
+    records=[{"message_id":message["_id"],"metadata":{
+        "original_message_id":str(message["_id"]),"translation_status":"TRANSLATED",
+        "translation_model":"synthetic-verified-translator","normalized_text":normalized}}]
+    bundle={"proposal":{"emergency_type":"UNCERTAIN","emergency_signal_present":True,
+        "importance":"MEDIUM","evidence":[{"source":"translation","message_id":str(message["_id"]),
+        "quote":"Father fell and is having difficulty breathing"}]}}
+    validation=validate_proposal(bundle,[message],cid,context_evidence=[],normalization_records=records)
+    assert validation["valid"]
+    assert validation["translation_review_only"]
+    assert validation["verified_translation_evidence"][0]["message_id"]==str(message["_id"])
+    proposal={**bundle["proposal"],"intent":"UNCERTAIN","requires_reply":False,
+        "requires_reply_uncertain":True,"urgency":"UNKNOWN","owner_relevance":"UNCERTAIN",
+        "context_sufficiency":"UNKNOWN","evidence":validation["verified_translation_evidence"]}
+    decision=attention.interpret(message,_analysis(),"REVIEW_REQUIRED",
+        {"proposal":proposal,"validation":validation})
+    assert decision["kind"]=="EMERGENCY_REVIEW"
+    assert decision["severity"]=="MEDIUM"
+    assert attention.validate_recommendation(message,decision)==(True,"VERIFIED_TRANSLATION_UNCERTAIN_REVIEW_ONLY")
+    assert decision.get("authorized_action",False) is False
+
+
+def test_translation_evidence_requires_message_bound_verified_metadata_and_cannot_confirm_emergency():
+    message,cid=_message("Baba padle aahet ani tyanna nit shwas gheta yet nahi.")
+    quote="Father fell and is having difficulty breathing."
+    proposal={"proposal":{"emergency_type":"UNCERTAIN","emergency_signal_present":True,
+        "evidence":[{"source":"translation","message_id":str(message["_id"]),"quote":quote}]}}
+    unlinked=[{"message_id":message["_id"],"metadata":{"original_message_id":str(ObjectId()),
+        "translation_status":"TRANSLATED","translation_model":"synthetic","normalized_text":quote}}]
+    assert not validate_proposal(proposal,[message],cid,normalization_records=unlinked)["valid"]
+    confirmed={"proposal":{"emergency_type":"MEDICAL","emergency_signal_present":True,
+        "evidence":[{"source":"translation","message_id":str(message["_id"]),"quote":quote}]}}
+    linked=[{"message_id":message["_id"],"metadata":{"original_message_id":str(message["_id"]),
+        "translation_status":"TRANSLATED","translation_model":"synthetic","normalized_text":quote}}]
+    result=validate_proposal(confirmed,[message],cid,normalization_records=linked)
+    assert not result["valid"]
+    assert result["verified_translation_evidence"]
+
+
+def test_exact_quote_is_not_enough_when_it_does_not_support_the_semantic_claim():
+    message,cid=_message("Thanks, I will be there tomorrow.")
+    proposal={"proposal":{"emergency_type":"NONE","emergency_signal_present":False,
+        "security_risks":["Thanks"],"evidence":[{"source":"original",
+        "message_id":str(message["_id"]),"quote":"Thanks"}]}}
+    validation=validate_proposal(proposal,[message],cid)
+    assert validation["valid"]  # exact source link is valid
+    assert validation["semantic_support"]["security"] is False
+    normalized={**proposal["proposal"],"intent":"REQUEST","requires_reply":True,
+        "requires_reply_uncertain":False,"urgency":"LOW","importance":"LOW",
+        "explicit_requests":["Thanks"],"implicit_requests":[],"deadlines":[],
+        "owner_relevance":"YES","context_sufficiency":"SUFFICIENT",
+        "uncertainty_indicators":[]}
+    decision=attention.interpret(message,_analysis(reply=True),"REVIEW_REQUIRED",
+        {"proposal":normalized,"validation":validation})
+    assert decision["kind"]=="SECURITY_REVIEW"
+    assert attention.validate_recommendation(message,decision)==(False,"SEMANTIC_EVIDENCE_MISSING")

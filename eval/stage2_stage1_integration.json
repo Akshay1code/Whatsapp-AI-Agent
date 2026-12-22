@@ -1357,6 +1357,199 @@
           }
         }
       }
+    },
+    {
+      "date": "2026-12-22",
+      "semantic_rejection_latency_recovery": {
+        "date": "2026-12-22",
+        "semantic_rejection_audit": {
+          "paired_rows_per_schema": 42,
+          "full": {
+            "json_or_parse_errors": 0,
+            "missing_or_invalid_output": 0,
+            "evidence_valid": 1,
+            "no_verified_evidence": 41,
+            "invalid_refs": 7,
+            "evidence_quotes": 8,
+            "semantic_used": 0,
+            "final_policy_rejected": 0,
+            "emergency_mismatch": 8,
+            "security_mismatch": 3,
+            "deadline_mismatch": 6,
+            "requires_reply_mismatch": 13,
+            "unsupported_positive_risk_claims": []
+          },
+          "compact": {
+            "json_or_parse_errors": 0,
+            "missing_or_invalid_output": 0,
+            "evidence_valid": 15,
+            "no_verified_evidence": 27,
+            "invalid_refs": 0,
+            "evidence_quotes": 15,
+            "semantic_used": 4,
+            "final_policy_rejected": 0,
+            "emergency_mismatch": 5,
+            "security_mismatch": 4,
+            "deadline_mismatch": 2,
+            "requires_reply_mismatch": 14,
+            "unsupported_positive_risk_claims": [
+              {
+                "id": "SL01",
+                "model": "gemma3:4b",
+                "claim": "security"
+              }
+            ]
+          },
+          "recorded_json_parse_errors": 0,
+          "missing_required_fields": 0,
+          "invalid_enum_values": 0,
+          "conversation_isolation_leaks_observed": 0,
+          "full_stale_context_reference_note": "7/8 full references were marked context and referenced evidence absent from the replay input; the source database from the original schema run was dropped before replay. The harness remapped original refs but left these context IDs stale, so these 7 fail-closed rows are an evaluator replay defect, not demonstrated cross-contact leakage."
+        },
+        "pipeline_evaluation_aggregate": {
+          "full_recommendation_accuracy": "18/42",
+          "full_important_recall": "26/27",
+          "full_critical_emergency_recall": "12/15",
+          "full_false_high": 0,
+          "compact_recommendation_accuracy": "22/42",
+          "compact_important_recall": "27/27",
+          "compact_critical_emergency_recall": "14/15",
+          "compact_false_high": 0,
+          "field_mismatch_row_counts": {
+            "full_any_field": "24/42",
+            "compact_any_field": "20/42"
+          },
+          "field_mismatch_counts_overlap": true
+        },
+        "minimal_vs_compact_focused_diagnostic": {
+          "minimal": {
+            "n": 14,
+            "schema_valid": 14,
+            "risk_accuracy": 12,
+            "requires_reply_accuracy": 13,
+            "evidence_valid": 6,
+            "accepted": 2,
+            "recommendation_accuracy": [
+              9,
+              14
+            ],
+            "important_recall": [
+              8,
+              9
+            ],
+            "critical_emergency_recall": [
+              5,
+              5
+            ],
+            "false_high": 0,
+            "mean_p95_seconds": [
+              1.3266,
+              2.1756
+            ],
+            "latency_components_seconds": {
+              "model_load_seconds": 0.00425,
+              "prompt_eval_seconds": 0.069757,
+              "generation_seconds": 1.237771,
+              "context_build_seconds": 1e-06,
+              "validation_and_policy_seconds": 0.001179,
+              "message_persistence_seconds": 0.002785
+            }
+          },
+          "compact": {
+            "n": 14,
+            "schema_valid": 14,
+            "risk_accuracy": 0,
+            "requires_reply_accuracy": 0,
+            "evidence_valid": 4,
+            "accepted": 1,
+            "recommendation_accuracy": [
+              7,
+              14
+            ],
+            "important_recall": [
+              7,
+              9
+            ],
+            "critical_emergency_recall": [
+              4,
+              5
+            ],
+            "false_high": 0,
+            "mean_p95_seconds": [
+              2.8426,
+              3.73
+            ],
+            "latency_components_seconds": {
+              "model_load_seconds": 0.0035,
+              "prompt_eval_seconds": 0.0901,
+              "generation_seconds": 2.6877,
+              "validation_policy_seconds": 0.000743,
+              "message_persistence_seconds": 0.003517
+            }
+          }
+        },
+        "latency_root_cause": {
+          "historical_paired_runner_order": "case-major; qwen3:4b -> qwen2.5:3b -> gemma3:4b per case, repeatedly swapping local Ollama models",
+          "direct_swap_probe": [
+            {
+              "model": "qwen3:4b",
+              "client_seconds": 0.4911,
+              "load_seconds": 0.0077,
+              "prompt_seconds": 0.2984,
+              "generation_seconds": 0.1336
+            },
+            {
+              "model": "qwen2.5:3b",
+              "client_seconds": 5.8738,
+              "load_seconds": 5.6625,
+              "prompt_seconds": 0.1277,
+              "generation_seconds": 0.056
+            },
+            {
+              "model": "qwen3:4b_return_after_swap",
+              "client_seconds": 5.7979,
+              "load_seconds": 5.5346,
+              "prompt_seconds": 0.1014,
+              "generation_seconds": 0.1345
+            }
+          ],
+          "cold_qwen3_probe": {
+            "wall_seconds": 7.7971,
+            "load_seconds": 6.2195,
+            "prompt_seconds": 0.1568,
+            "generation_seconds": 1.3683
+          },
+          "queue_wait_seconds": "Not exposed by local Ollama HTTP response",
+          "gpu": "RTX 3050 Laptop 6GB; Qwen3 swap probe snapshots showed about 3.1GB used and 62% utilization at one post-call sample; qwen2.5 swap showed about 2.2GB used. Not peak measurements.",
+          "cpu": "CPU-only Marian inference; process/system CPU utilization not sampled",
+          "structured_output_retries": "0 in diagnostic rows; parse errors 0",
+          "translation_seconds": 0,
+          "validation_policy": "~0.0007s mean in compact replay; minimal includes same-conversation Mongo evidence lookups",
+          "context_construction": "Synthetic diagnostic prompt construction <1ms; does not include full production retrieval"
+        },
+        "translation_investigation": {
+          "input_encoding": "Python UTF-8 inspection confirmed correct Devanagari code points; PowerShell display was mojibake only",
+          "model_routes": {
+            "hi": "Helsinki-NLP/opus-mt-hi-en",
+            "mr": "Helsinki-NLP/opus-mt-mr-en"
+          },
+          "tokenizer": "MarianTokenizer slow/SentencePiece; Hindi vocab 61127 and Marathi 61674; source tokenization returned 19 and 17 pieces on tested examples; sentencepiece and sacremoses installed",
+          "hindiemergency_example": "TR01 translated correctly: father unconscious/not breathing",
+          "marathiemergency_example": "TR05 translated incorrectly: unrelated hands/backs output",
+          "conclusion": "model direction, tokenizer class, UTF-8 input, and CPU route were verified; poor outputs persist, especially Marathi/negation, consistent with candidate quality limits rather than a routing/encoding bug",
+          "indictrans2_access": "owner must accept conditions on model page, authenticate locally with hf auth login, then rerun; token must remain local"
+        },
+        "regression": {
+          "default_backend": "154 passed, 19 integration tests deselected",
+          "live_integration": "19 passed, 154 deselected",
+          "frontend_build": "PASS Vite 6.4.6",
+          "real_whatsapp_dispatch": false,
+          "production_model": "qwen3:4b",
+          "assistant_model": "qwen2.5:3b",
+          "flags_default_off": true
+        },
+        "acceptance": "PARTIAL; no held-out expansion because improvement is unstable across same-case compact runs; no Stage 3 started"
+      }
     }
   ]
 }
