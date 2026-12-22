@@ -106,3 +106,39 @@ def test_missing_local_marian_checkpoint_fails_closed(monkeypatch):
     result=lp.normalize_for_reasoning(original,conversation_id=ObjectId(),enabled=True)
     assert result["metadata"]["translation_status"]=="FAILED"
     assert result["text_for_reasoning"]==original
+
+
+def test_optional_isolated_indictrans2_client_preserves_original_and_sidecar(monkeypatch):
+    from intelligence import translation_service_client
+    class Cache:
+        def find_one(self, _query): return None
+        def update_one(self, *_args, **_kwargs): pass
+    monkeypatch.setattr(lp, "cache", Cache())
+    monkeypatch.setattr(lp.buffer_settings, "ENABLE_MULTILINGUAL_NORMALIZATION", False)
+    monkeypatch.setattr(lp.buffer_settings, "ENABLE_ISOLATED_INDIC_TRANS2", True, raising=False)
+    monkeypatch.setattr(translation_service_client, "translate", lambda text, language: {
+        "original_text": text, "source_language": language, "normalized_english_text": "Meet at 5:30.",
+        "entity_sidecar": [{"kind": "clock", "source_value": "5:30", "verified": True}],
+        "translation_status": "TRANSLATED", "model": "ai4bharat/indictrans2-indic-en-dist-200M",
+        "model_revision": "d66a2122ad6d28184f3dc3797b652bd80ae3f65f",
+        "processing_latency_seconds": 1.2, "uncertainty_indicators": ["hindi_kal_temporal_direction_ambiguous"]})
+    source = "\u0915\u0932 5:30 \u092c\u091c\u0947"
+    output = lp.normalize_for_reasoning(source, conversation_id=ObjectId())
+    assert source in output["text_for_reasoning"]
+    assert "Meet at 5:30." in output["text_for_reasoning"]
+    assert output["metadata"]["translation_backend"] == "isolated_indictrans2"
+    assert output["metadata"]["entity_sidecar"][0]["verified"] is True
+    assert "relative_day_term_may_mean_yesterday_or_tomorrow" in output["metadata"]["uncertainty_indicators"]
+
+
+def test_isolated_indictrans2_failure_falls_back_to_original_and_explicit_uncertainty(monkeypatch):
+    from intelligence import translation_service_client
+    monkeypatch.setattr(lp.buffer_settings, "ENABLE_ISOLATED_INDIC_TRANS2", True, raising=False)
+    def unavailable(*_args):
+        raise translation_service_client.TranslationServiceError("timeout")
+    monkeypatch.setattr(translation_service_client, "translate", unavailable)
+    source = "\u0906\u0917 \u0932\u0917 \u0917\u0908 \u0939\u0948"
+    result = lp.normalize_for_reasoning(source, conversation_id=ObjectId(), enabled=True)
+    assert result["text_for_reasoning"] == source
+    assert result["metadata"]["translation_status"] == "FAILED"
+    assert "TranslationServiceError" in result["metadata"]["uncertainty_indicators"]

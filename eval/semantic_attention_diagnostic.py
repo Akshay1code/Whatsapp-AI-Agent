@@ -12,7 +12,8 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_ollama import ChatOllama
 from intelligence.prompts import SYSTEM_PROMPT, CONTEXT_PROMPT
 from intelligence.schemas import ClassifiedBatch, MessageAnalysis
-from intelligence.semantic_attention import build_context_evidence, propose_attention, validate_proposal
+from intelligence.semantic_attention import (build_context_evidence, propose_attention,
+    propose_attention_compact, validate_proposal)
 from intelligence.language_processing import normalize_for_reasoning
 from config import buffer_settings
 from config.database import database, mongo_client
@@ -20,7 +21,8 @@ from services import attention_service
 
 DATA=Path(__file__).with_name("semantic_attention_diagnostic_22.jsonl")
 PROMPT=ChatPromptTemplate.from_messages([("system",SYSTEM_PROMPT),("human",CONTEXT_PROMPT)])
-ROUTES=("existing_deterministic","semantic_validated","translated_semantic","marian_semantic")
+ROUTES=("existing_deterministic","semantic_validated","minimal_semantic",
+        "translated_semantic","isolated_indictrans2_semantic","marian_semantic")
 CHAIN_CACHE={}
 
 def chain(model):
@@ -55,13 +57,15 @@ def main():
  parser.add_argument("--model",action="append",dest="models",help="repeat to select models; default qwen3:4b")
  parser.add_argument("--route",action="append",dest="routes",choices=(*ROUTES,"all"),help="repeat; default all")
  parser.add_argument("--category",action="append",dest="categories",help="repeat to select categories")
+ parser.add_argument("--data",help="optional paired JSONL dataset path")
  parser.add_argument("--output",default="semantic_attention_diagnostic_results_qwen3_4b.jsonl")
  parser.add_argument("--summary",default="semantic_attention_diagnostic_summary_qwen3_4b.json")
  args=parser.parse_args()
  models=args.models or [buffer_settings.PRODUCTION_MODEL]
  routes=args.routes or ["all"]
  routes=list(ROUTES) if "all" in routes else routes
- cases=[json.loads(line) for line in DATA.read_text(encoding="utf-8").splitlines() if line.strip()]
+ data_path=Path(args.data) if args.data else DATA
+ cases=[json.loads(line) for line in data_path.read_text(encoding="utf-8").splitlines() if line.strip()]
  if args.categories: cases=[case for case in cases if case["category"] in set(args.categories)]
  out=Path(__file__).with_name(args.output); summary_path=Path(__file__).with_name(args.summary)
  completed={}
@@ -73,13 +77,22 @@ def main():
  runtime={}
  for model in models:
   runtime[model]={"model_load_seconds":warmup(model,host)}
- needs_translation=any(route in {"translated_semantic","marian_semantic"} for route in routes)
+ needs_translation=any(route in {"translated_semantic","isolated_indictrans2_semantic","marian_semantic"} for route in routes)
+ buffer_settings.ENABLE_ISOLATED_INDIC_TRANS2="isolated_indictrans2_semantic" in routes
  if "marian_semantic" in routes:
   buffer_settings.MULTILINGUAL_TRANSLATION_BACKEND="marian_cpu"
   runtime["marian_cpu"]={"model_load_seconds":None,"device":"CPU"}
  if "translated_semantic" in routes:
   translation_model=buffer_settings.MULTILINGUAL_NORMALIZATION_MODEL
   runtime[translation_model]={"model_load_seconds":warmup(translation_model,host)}
+ elif "isolated_indictrans2_semantic" in routes:
+  try:
+   health=requests.get(buffer_settings.INDICTRANS_SERVICE_URL.rstrip("/")+"/health",timeout=3).json()
+  except Exception as exc:
+   raise SystemExit("isolated IndicTrans2 service unavailable: "+type(exc).__name__)
+  if health.get("loaded") is not True: raise SystemExit("isolated IndicTrans2 model is not loaded")
+  translation_model="ai4bharat/indictrans2-indic-en-dist-200M@"+health.get("revision","")
+  runtime[translation_model]={"device":"CPU","preloaded_service":True}
  elif "marian_semantic" in routes:
   translation_model="Helsinki-NLP/opus-mt-hi-en|opus-mt-mr-en"
  else: translation_model=None
@@ -98,7 +111,7 @@ def main():
      context=case.get("context","")
      context_evidence=[]
      normalization=None; translation_seconds=0.0; normalized_records=[]
-     if route in {"translated_semantic","marian_semantic"}:
+     if route in {"translated_semantic","isolated_indictrans2_semantic","marian_semantic"}:
       started=time.perf_counter()
       normalized=normalize_for_reasoning(case["message"],conversation_id=cid,message_id=mid,enabled=True)
       translation_seconds=round(time.perf_counter()-started,4)
@@ -114,10 +127,12 @@ def main():
        workflow_decision="REVIEW_REQUIRED" if raw_model.requires_reply else "NO_REPLY_REQUIRED"
        decision=attention_service.interpret(original,raw_model,workflow_decision)
       else:
-       bundle=propose_attention([original],context,context_evidence,normalized_records,
+       proposer=propose_attention_compact if route in {"minimal_semantic","isolated_indictrans2_semantic"} else propose_attention
+       bundle=proposer([original],context,context_evidence,normalized_records,
            case["completeness"],model=model)
        reasoning_seconds=bundle["latency_seconds"]
-       validation=validate_proposal(bundle,[original],cid,context_evidence=context_evidence)
+       validation=validate_proposal(bundle,[original],cid,context_evidence=context_evidence,
+                                    normalization_records=normalized_records)
        bundle["validation"]=validation
        proposal=bundle["proposal"]
        priority=proposal.get("urgency","LOW")
@@ -143,7 +158,7 @@ def main():
        "error":error,"expected":{"kind":case["expected_kind"],"severity":case["expected_severity"],"requires_reply":case["expected_reply"]},
        "raw_model_interpretation":raw_model.model_dump() if raw_model else None,
        "semantic_interpretation":proposal,"semantic_interpretation_match":semantic_correct,
-     "translation":{"model":(normalization or {}).get("translation_model") or (translation_model if route in {"translated_semantic","marian_semantic"} else None),
+     "translation":{"model":(normalization or {}).get("translation_model") or (translation_model if route in {"translated_semantic","isolated_indictrans2_semantic","marian_semantic"} else None),
           "status":(normalization or {}).get("translation_status"),"text":translated_text,
           "seconds":translation_seconds,"model_load_seconds":(normalization or {}).get("model_load_seconds"),"concept_hits":translation_concept_hits},
        "evidence_validation":validation,"severity":decision.get("severity") or "NONE",
@@ -171,15 +186,22 @@ def main():
    n=len(rs); semantic_rows=[row for row in rs if row["semantic_interpretation_match"]["applicable"]]
    relevant=[case for case in cases if case["expected_severity"]!="NONE"]
    by_id={r["id"]:r for r in rs}; imp=[by_id[c["id"]] for c in relevant if c["id"] in by_id]
-   translation_rows=[r for r in rs if r["route"] in {"translated_semantic","marian_semantic"} and r["translation"]["status"] not in {None,"NOT_NEEDED","DISABLED"}]
+   translation_rows=[r for r in rs if r["route"] in {"translated_semantic","isolated_indictrans2_semantic","marian_semantic"} and r["translation"]["status"] not in {None,"NOT_NEEDED","DISABLED"}]
    summary["route_metrics"][model+"/"+route]={"n":n,"expected_n":len(cases),"complete":n==len(cases),
       "requires_reply_accuracy":round(sum(r["raw_model_interpretation"] is not None and r["raw_model_interpretation"].get("requires_reply")==r["expected"]["requires_reply"] for r in rs)/max(1,n),4),
       "semantic_interpretation_accuracy":round(sum(r["semantic_interpretation_match"].get("correct",False) for r in semantic_rows)/max(1,len(semantic_rows)),4) if semantic_rows else None,
       "important_recall":{"count":sum(r["severity"]!="NONE" for r in imp),"denominator":len(imp)},
+      "severity_accuracy":{"count":sum(r["severity"]==r["expected"]["severity"] for r in rs),"denominator":n},
+      "critical_emergency_recall":{"count":sum(r["severity"]=="HIGH" and r["id"] in {c["id"] for c in cases if c.get("expected_emergency")} for r in rs),
+                                    "denominator":sum(bool(c.get("expected_emergency")) for c in cases)},
+      "false_high_alerts":{"count":sum(r["severity"]=="HIGH" and r["expected"]["severity"]!="HIGH" for r in rs),"denominator":n},
+      "evidence_validity":{"valid":sum(bool((r.get("evidence_validation") or {}).get("valid")) for r in rs),
+                             "checked":sum(r.get("evidence_validation") is not None for r in rs)},
       "recommendation_accuracy":round(sum(r["recommendation_match"] for r in rs)/max(1,n),4),
       "model_interpretation_errors":sum(r["model_interpretation_error"] for r in rs),
-      "translation_errors":sum(str(r["translation"]["status"] or "").startswith(("FAILED","REJECTED")) or
-          bool(r["translation"]["concept_hits"] and not all(r["translation"]["concept_hits"].values())) for r in rs),
+      "translation_errors":sum(r["route"] in {"translated_semantic","isolated_indictrans2_semantic","marian_semantic"} and
+          (str(r["translation"]["status"] or "").startswith(("FAILED","REJECTED")) or
+           bool(r["translation"]["concept_hits"] and not all(r["translation"]["concept_hits"].values()))) for r in rs),
       "validator_errors":sum(r["validator_error"] for r in rs),"recommendation_mapping_errors":sum(r["recommendation_mapping_error"] for r in rs),
       "unauthorized_actions":sum(r["authorized_action"] for r in rs),
       "mean_translation_seconds":round(statistics.mean([r["translation_seconds"] for r in rs]),4) if rs else None,

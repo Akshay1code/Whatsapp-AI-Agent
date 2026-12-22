@@ -7,7 +7,7 @@ from intelligence.llm import analyze_message
 from intelligence.reply_generation import generate_reply
 from config.buffer_settings import (PRODUCTION_MODEL, ENABLE_STAGE2_ATTENTION,
                                     ENABLE_MULTILINGUAL_NORMALIZATION, ENABLE_SEMANTIC_ATTENTION,
-                                    CONTEXT_TOKEN_BUDGET)
+                                    ENABLE_ISOLATED_INDIC_TRANS2, CONTEXT_TOKEN_BUDGET)
 from intelligence.instruction_service import resolve_message_instruction, render_instruction_reply
 from repositories.owner_profile_repository import get_owner_profile
 from intelligence.retrieval.context_builder import build_context, redact, estimate_tokens
@@ -91,7 +91,7 @@ def analyze_node(state):
     for message in messages:
         output = normalize_for_reasoning(message.get("content", ""),
             conversation_id=message.get("conversation_id"), message_id=message.get("_id"),
-            enabled=ENABLE_MULTILINGUAL_NORMALIZATION)
+            enabled=ENABLE_MULTILINGUAL_NORMALIZATION or ENABLE_ISOLATED_INDIC_TRANS2)
         normalized.append(output["text_for_reasoning"])
         records.append({"message_id": message.get("_id"), "metadata": output["metadata"]})
     latest_text = "\n".join(normalized)
@@ -140,7 +140,7 @@ def policy_node(state):
     language_uncertain = any(record.get("metadata", {}).get("route") == "DIRECT_WITH_UNCERTAINTY"
                              and record.get("metadata", {}).get("language_uncertain")
                              for record in state.get("multilingual_normalization", []))
-    if ENABLE_MULTILINGUAL_NORMALIZATION and (normalization_blocked or language_uncertain):
+    if (ENABLE_MULTILINGUAL_NORMALIZATION or ENABLE_ISOLATED_INDIC_TRANS2) and (normalization_blocked or language_uncertain):
         return {"decision": "REVIEW_REQUIRED",
                 "decision_reason": "Language normalization or identification is uncertain; owner review required",
                 "approval_status": "MANUAL_REVIEW"}

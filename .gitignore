@@ -27,6 +27,8 @@ __pycache__/
 *$py.class
 *.so
 .pytest_cache/
+.cache/
+**/.cache/
 .mypy_cache/
 .pytype/
 .ruff_cache/

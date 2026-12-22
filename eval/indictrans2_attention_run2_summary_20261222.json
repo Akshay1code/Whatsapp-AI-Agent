@@ -1,0 +1,141 @@
+{
+  "diagnostic_case_count": 6,
+  "models": [
+    "qwen3:4b"
+  ],
+  "routes": [
+    "existing_deterministic",
+    "minimal_semantic",
+    "isolated_indictrans2_semantic"
+  ],
+  "rows": 18,
+  "expected_rows": 18,
+  "complete": true,
+  "model_load_seconds": {
+    "qwen3:4b": {
+      "model_load_seconds": 0.0852
+    },
+    "ai4bharat/indictrans2-indic-en-dist-200M@d66a2122ad6d28184f3dc3797b652bd80ae3f65f": {
+      "device": "CPU",
+      "preloaded_service": true
+    }
+  },
+  "route_metrics": {
+    "qwen3:4b/existing_deterministic": {
+      "n": 6,
+      "expected_n": 6,
+      "complete": true,
+      "requires_reply_accuracy": 1.0,
+      "semantic_interpretation_accuracy": 1.0,
+      "important_recall": {
+        "count": 4,
+        "denominator": 5
+      },
+      "severity_accuracy": {
+        "count": 4,
+        "denominator": 6
+      },
+      "critical_emergency_recall": {
+        "count": 1,
+        "denominator": 2
+      },
+      "false_high_alerts": {
+        "count": 0,
+        "denominator": 6
+      },
+      "evidence_validity": {
+        "valid": 0,
+        "checked": 0
+      },
+      "recommendation_accuracy": 0.6667,
+      "model_interpretation_errors": 0,
+      "translation_errors": 0,
+      "validator_errors": 0,
+      "recommendation_mapping_errors": 2,
+      "unauthorized_actions": 0,
+      "mean_translation_seconds": 0.0,
+      "mean_reasoning_seconds": 1.746,
+      "mean_total_seconds": 1.746,
+      "p95_total_seconds": 2.332
+    },
+    "qwen3:4b/minimal_semantic": {
+      "n": 6,
+      "expected_n": 6,
+      "complete": true,
+      "requires_reply_accuracy": 0.5,
+      "semantic_interpretation_accuracy": 0.1667,
+      "important_recall": {
+        "count": 5,
+        "denominator": 5
+      },
+      "severity_accuracy": {
+        "count": 4,
+        "denominator": 6
+      },
+      "critical_emergency_recall": {
+        "count": 1,
+        "denominator": 2
+      },
+      "false_high_alerts": {
+        "count": 0,
+        "denominator": 6
+      },
+      "evidence_validity": {
+        "valid": 2,
+        "checked": 6
+      },
+      "recommendation_accuracy": 0.5,
+      "model_interpretation_errors": 5,
+      "translation_errors": 0,
+      "validator_errors": 0,
+      "recommendation_mapping_errors": 3,
+      "unauthorized_actions": 0,
+      "mean_translation_seconds": 0.0,
+      "mean_reasoning_seconds": 2.9737,
+      "mean_total_seconds": 2.9737,
+      "p95_total_seconds": 3.4588
+    },
+    "qwen3:4b/isolated_indictrans2_semantic": {
+      "n": 6,
+      "expected_n": 6,
+      "complete": true,
+      "requires_reply_accuracy": 0.6667,
+      "semantic_interpretation_accuracy": 0.3333,
+      "important_recall": {
+        "count": 5,
+        "denominator": 5
+      },
+      "severity_accuracy": {
+        "count": 3,
+        "denominator": 6
+      },
+      "critical_emergency_recall": {
+        "count": 1,
+        "denominator": 2
+      },
+      "false_high_alerts": {
+        "count": 0,
+        "denominator": 6
+      },
+      "evidence_validity": {
+        "valid": 1,
+        "checked": 6
+      },
+      "recommendation_accuracy": 0.5,
+      "model_interpretation_errors": 4,
+      "translation_errors": 0,
+      "validator_errors": 1,
+      "recommendation_mapping_errors": 3,
+      "unauthorized_actions": 0,
+      "mean_translation_seconds": 0.3082,
+      "mean_reasoning_seconds": 2.968,
+      "mean_total_seconds": 3.2762,
+      "p95_total_seconds": 4.669
+    }
+  },
+  "limitations": [
+    "Small diagnostic only; no blinded human raters.",
+    "Translation concept match is a lexical proxy, not a semantic translation metric.",
+    "Model loading is measured as one-token Ollama warm-up time; per-case reasoning and translation times are separately measured."
+  ]
+}

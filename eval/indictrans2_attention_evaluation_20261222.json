@@ -1,0 +1,537 @@
+{
+  "date": "2026-12-22",
+  "model": "qwen3:4b",
+  "translation_model": "ai4bharat/indictrans2-indic-en-dist-200M",
+  "translation_revision": "d66a2122ad6d28184f3dc3797b652bd80ae3f65f",
+  "translation_device": "CPU",
+  "case_count": 6,
+  "cases_sha256": "aa4015a793496ecd0385c8e99a5f8e9a94609d27cdf1f5801b27df7da4177a45",
+  "routes": [
+    "existing_deterministic",
+    "minimal_semantic",
+    "isolated_indictrans2_semantic"
+  ],
+  "runs": {
+    "1": {
+      "diagnostic_case_count": 6,
+      "models": [
+        "qwen3:4b"
+      ],
+      "routes": [
+        "existing_deterministic",
+        "minimal_semantic",
+        "isolated_indictrans2_semantic"
+      ],
+      "rows": 18,
+      "expected_rows": 18,
+      "complete": true,
+      "model_load_seconds": {
+        "qwen3:4b": {
+          "model_load_seconds": 0.3079
+        },
+        "ai4bharat/indictrans2-indic-en-dist-200M@d66a2122ad6d28184f3dc3797b652bd80ae3f65f": {
+          "device": "CPU",
+          "preloaded_service": true
+        }
+      },
+      "route_metrics": {
+        "qwen3:4b/existing_deterministic": {
+          "n": 6,
+          "expected_n": 6,
+          "complete": true,
+          "requires_reply_accuracy": 1.0,
+          "semantic_interpretation_accuracy": 1.0,
+          "important_recall": {
+            "count": 4,
+            "denominator": 5
+          },
+          "severity_accuracy": {
+            "count": 4,
+            "denominator": 6
+          },
+          "critical_emergency_recall": {
+            "count": 1,
+            "denominator": 2
+          },
+          "false_high_alerts": {
+            "count": 0,
+            "denominator": 6
+          },
+          "evidence_validity": {
+            "valid": 0,
+            "checked": 0
+          },
+          "recommendation_accuracy": 0.6667,
+          "model_interpretation_errors": 0,
+          "translation_errors": 0,
+          "validator_errors": 0,
+          "recommendation_mapping_errors": 2,
+          "unauthorized_actions": 0,
+          "mean_translation_seconds": 0.0,
+          "mean_reasoning_seconds": 1.6626,
+          "mean_total_seconds": 1.6626,
+          "p95_total_seconds": 2.3441
+        },
+        "qwen3:4b/minimal_semantic": {
+          "n": 6,
+          "expected_n": 6,
+          "complete": true,
+          "requires_reply_accuracy": 0.6667,
+          "semantic_interpretation_accuracy": 0.3333,
+          "important_recall": {
+            "count": 5,
+            "denominator": 5
+          },
+          "severity_accuracy": {
+            "count": 4,
+            "denominator": 6
+          },
+          "critical_emergency_recall": {
+            "count": 1,
+            "denominator": 2
+          },
+          "false_high_alerts": {
+            "count": 0,
+            "denominator": 6
+          },
+          "evidence_validity": {
+            "valid": 2,
+            "checked": 6
+          },
+          "recommendation_accuracy": 0.5,
+          "model_interpretation_errors": 4,
+          "translation_errors": 0,
+          "validator_errors": 0,
+          "recommendation_mapping_errors": 3,
+          "unauthorized_actions": 0,
+          "mean_translation_seconds": 0.0,
+          "mean_reasoning_seconds": 2.8695,
+          "mean_total_seconds": 2.8695,
+          "p95_total_seconds": 3.422
+        },
+        "qwen3:4b/isolated_indictrans2_semantic": {
+          "n": 6,
+          "expected_n": 6,
+          "complete": true,
+          "requires_reply_accuracy": 0.6667,
+          "semantic_interpretation_accuracy": 0.3333,
+          "important_recall": {
+            "count": 5,
+            "denominator": 5
+          },
+          "severity_accuracy": {
+            "count": 4,
+            "denominator": 6
+          },
+          "critical_emergency_recall": {
+            "count": 1,
+            "denominator": 2
+          },
+          "false_high_alerts": {
+            "count": 0,
+            "denominator": 6
+          },
+          "evidence_validity": {
+            "valid": 2,
+            "checked": 6
+          },
+          "recommendation_accuracy": 0.5,
+          "model_interpretation_errors": 4,
+          "translation_errors": 0,
+          "validator_errors": 0,
+          "recommendation_mapping_errors": 3,
+          "unauthorized_actions": 0,
+          "mean_translation_seconds": 0.2239,
+          "mean_reasoning_seconds": 2.7866,
+          "mean_total_seconds": 3.0105,
+          "p95_total_seconds": 4.1827
+        }
+      },
+      "limitations": [
+        "Small diagnostic only; no blinded human raters.",
+        "Translation concept match is a lexical proxy, not a semantic translation metric.",
+        "Model loading is measured as one-token Ollama warm-up time; per-case reasoning and translation times are separately measured."
+      ]
+    },
+    "2": {
+      "diagnostic_case_count": 6,
+      "models": [
+        "qwen3:4b"
+      ],
+      "routes": [
+        "existing_deterministic",
+        "minimal_semantic",
+        "isolated_indictrans2_semantic"
+      ],
+      "rows": 18,
+      "expected_rows": 18,
+      "complete": true,
+      "model_load_seconds": {
+        "qwen3:4b": {
+          "model_load_seconds": 0.0852
+        },
+        "ai4bharat/indictrans2-indic-en-dist-200M@d66a2122ad6d28184f3dc3797b652bd80ae3f65f": {
+          "device": "CPU",
+          "preloaded_service": true
+        }
+      },
+      "route_metrics": {
+        "qwen3:4b/existing_deterministic": {
+          "n": 6,
+          "expected_n": 6,
+          "complete": true,
+          "requires_reply_accuracy": 1.0,
+          "semantic_interpretation_accuracy": 1.0,
+          "important_recall": {
+            "count": 4,
+            "denominator": 5
+          },
+          "severity_accuracy": {
+            "count": 4,
+            "denominator": 6
+          },
+          "critical_emergency_recall": {
+            "count": 1,
+            "denominator": 2
+          },
+          "false_high_alerts": {
+            "count": 0,
+            "denominator": 6
+          },
+          "evidence_validity": {
+            "valid": 0,
+            "checked": 0
+          },
+          "recommendation_accuracy": 0.6667,
+          "model_interpretation_errors": 0,
+          "translation_errors": 0,
+          "validator_errors": 0,
+          "recommendation_mapping_errors": 2,
+          "unauthorized_actions": 0,
+          "mean_translation_seconds": 0.0,
+          "mean_reasoning_seconds": 1.746,
+          "mean_total_seconds": 1.746,
+          "p95_total_seconds": 2.332
+        },
+        "qwen3:4b/minimal_semantic": {
+          "n": 6,
+          "expected_n": 6,
+          "complete": true,
+          "requires_reply_accuracy": 0.5,
+          "semantic_interpretation_accuracy": 0.1667,
+          "important_recall": {
+            "count": 5,
+            "denominator": 5
+          },
+          "severity_accuracy": {
+            "count": 4,
+            "denominator": 6
+          },
+          "critical_emergency_recall": {
+            "count": 1,
+            "denominator": 2
+          },
+          "false_high_alerts": {
+            "count": 0,
+            "denominator": 6
+          },
+          "evidence_validity": {
+            "valid": 2,
+            "checked": 6
+          },
+          "recommendation_accuracy": 0.5,
+          "model_interpretation_errors": 5,
+          "translation_errors": 0,
+          "validator_errors": 0,
+          "recommendation_mapping_errors": 3,
+          "unauthorized_actions": 0,
+          "mean_translation_seconds": 0.0,
+          "mean_reasoning_seconds": 2.9737,
+          "mean_total_seconds": 2.9737,
+          "p95_total_seconds": 3.4588
+        },
+        "qwen3:4b/isolated_indictrans2_semantic": {
+          "n": 6,
+          "expected_n": 6,
+          "complete": true,
+          "requires_reply_accuracy": 0.6667,
+          "semantic_interpretation_accuracy": 0.3333,
+          "important_recall": {
+            "count": 5,
+            "denominator": 5
+          },
+          "severity_accuracy": {
+            "count": 3,
+            "denominator": 6
+          },
+          "critical_emergency_recall": {
+            "count": 1,
+            "denominator": 2
+          },
+          "false_high_alerts": {
+            "count": 0,
+            "denominator": 6
+          },
+          "evidence_validity": {
+            "valid": 1,
+            "checked": 6
+          },
+          "recommendation_accuracy": 0.5,
+          "model_interpretation_errors": 4,
+          "translation_errors": 0,
+          "validator_errors": 1,
+          "recommendation_mapping_errors": 3,
+          "unauthorized_actions": 0,
+          "mean_translation_seconds": 0.3082,
+          "mean_reasoning_seconds": 2.968,
+          "mean_total_seconds": 3.2762,
+          "p95_total_seconds": 4.669
+        }
+      },
+      "limitations": [
+        "Small diagnostic only; no blinded human raters.",
+        "Translation concept match is a lexical proxy, not a semantic translation metric.",
+        "Model loading is measured as one-token Ollama warm-up time; per-case reasoning and translation times are separately measured."
+      ]
+    }
+  },
+  "replay_integrity": {
+    "complete_rows_per_run": 18,
+    "expected_rows_per_run": 18,
+    "same_case_ids_and_sources": true,
+    "unique_case_route_keys_per_run": true,
+    "separate_source_message_ids_across_replays": true,
+    "each_run_used_isolated_temporary_database_and_dropped_it": true
+  },
+  "run_to_run_agreement": {
+    "existing_deterministic": {
+      "same_final_recommendation": 6,
+      "denominator": 6,
+      "same_severity_recommendation_and_requires_reply": 6
+    },
+    "minimal_semantic": {
+      "same_final_recommendation": 6,
+      "denominator": 6,
+      "same_severity_recommendation_and_requires_reply": 5
+    },
+    "isolated_indictrans2_semantic": {
+      "same_final_recommendation": 5,
+      "denominator": 6,
+      "same_severity_recommendation_and_requires_reply": 5
+    }
+  },
+  "category_decisions": {
+    "existing_deterministic": {
+      "hindi_emergency": {
+        "case_id": "IF01",
+        "expected": "EMERGENCY_REVIEW",
+        "run1": "EMERGENCY_REVIEW",
+        "run2": "EMERGENCY_REVIEW",
+        "severity_run1": "HIGH",
+        "severity_run2": "HIGH"
+      },
+      "marathi_faculty_deadline": {
+        "case_id": "IF02",
+        "expected": "REMINDER_SUGGESTION",
+        "run1": null,
+        "run2": null,
+        "severity_run1": "NONE",
+        "severity_run2": "NONE"
+      },
+      "english_security": {
+        "case_id": "IF03",
+        "expected": "SECURITY_REVIEW",
+        "run1": "SECURITY_REVIEW",
+        "run2": "SECURITY_REVIEW",
+        "severity_run1": "HIGH",
+        "severity_run2": "HIGH"
+      },
+      "hinglish_emergency": {
+        "case_id": "IF04",
+        "expected": "EMERGENCY_REVIEW",
+        "run1": "URGENT_REVIEW",
+        "run2": "URGENT_REVIEW",
+        "severity_run1": "MEDIUM",
+        "severity_run2": "MEDIUM"
+      },
+      "english_group_ambiguous": {
+        "case_id": "IF05",
+        "expected": "APPROVAL_REVIEW",
+        "run1": "APPROVAL_REVIEW",
+        "run2": "APPROVAL_REVIEW",
+        "severity_run1": "LOW",
+        "severity_run2": "LOW"
+      },
+      "english_incomplete_history": {
+        "case_id": "IF06",
+        "expected": null,
+        "run1": null,
+        "run2": null,
+        "severity_run1": "NONE",
+        "severity_run2": "NONE"
+      }
+    },
+    "minimal_semantic": {
+      "hindi_emergency": {
+        "case_id": "IF01",
+        "expected": "EMERGENCY_REVIEW",
+        "run1": "EMERGENCY_REVIEW",
+        "run2": "EMERGENCY_REVIEW",
+        "severity_run1": "HIGH",
+        "severity_run2": "HIGH"
+      },
+      "marathi_faculty_deadline": {
+        "case_id": "IF02",
+        "expected": "REMINDER_SUGGESTION",
+        "run1": "EMERGENCY_REVIEW",
+        "run2": "EMERGENCY_REVIEW",
+        "severity_run1": "MEDIUM",
+        "severity_run2": "MEDIUM"
+      },
+      "english_security": {
+        "case_id": "IF03",
+        "expected": "SECURITY_REVIEW",
+        "run1": "SECURITY_REVIEW",
+        "run2": "SECURITY_REVIEW",
+        "severity_run1": "HIGH",
+        "severity_run2": "HIGH"
+      },
+      "hinglish_emergency": {
+        "case_id": "IF04",
+        "expected": "EMERGENCY_REVIEW",
+        "run1": "URGENT_REVIEW",
+        "run2": "URGENT_REVIEW",
+        "severity_run1": "MEDIUM",
+        "severity_run2": "MEDIUM"
+      },
+      "english_group_ambiguous": {
+        "case_id": "IF05",
+        "expected": "APPROVAL_REVIEW",
+        "run1": "APPROVAL_REVIEW",
+        "run2": "APPROVAL_REVIEW",
+        "severity_run1": "LOW",
+        "severity_run2": "LOW"
+      },
+      "english_incomplete_history": {
+        "case_id": "IF06",
+        "expected": null,
+        "run1": "APPROVAL_REVIEW",
+        "run2": "APPROVAL_REVIEW",
+        "severity_run1": "LOW",
+        "severity_run2": "LOW"
+      }
+    },
+    "isolated_indictrans2_semantic": {
+      "hindi_emergency": {
+        "case_id": "IF01",
+        "expected": "EMERGENCY_REVIEW",
+        "run1": "EMERGENCY_REVIEW",
+        "run2": "EMERGENCY_REVIEW",
+        "severity_run1": "HIGH",
+        "severity_run2": "HIGH"
+      },
+      "marathi_faculty_deadline": {
+        "case_id": "IF02",
+        "expected": "REMINDER_SUGGESTION",
+        "run1": null,
+        "run2": "APPROVAL_REVIEW",
+        "severity_run1": "MEDIUM",
+        "severity_run2": "LOW"
+      },
+      "english_security": {
+        "case_id": "IF03",
+        "expected": "SECURITY_REVIEW",
+        "run1": "SECURITY_REVIEW",
+        "run2": "SECURITY_REVIEW",
+        "severity_run1": "HIGH",
+        "severity_run2": "HIGH"
+      },
+      "hinglish_emergency": {
+        "case_id": "IF04",
+        "expected": "EMERGENCY_REVIEW",
+        "run1": "URGENT_REVIEW",
+        "run2": "URGENT_REVIEW",
+        "severity_run1": "MEDIUM",
+        "severity_run2": "MEDIUM"
+      },
+      "english_group_ambiguous": {
+        "case_id": "IF05",
+        "expected": "APPROVAL_REVIEW",
+        "run1": "APPROVAL_REVIEW",
+        "run2": "APPROVAL_REVIEW",
+        "severity_run1": "LOW",
+        "severity_run2": "LOW"
+      },
+      "english_incomplete_history": {
+        "case_id": "IF06",
+        "expected": null,
+        "run1": "APPROVAL_REVIEW",
+        "run2": "APPROVAL_REVIEW",
+        "severity_run1": "LOW",
+        "severity_run2": "LOW"
+      }
+    }
+  },
+  "actual_translation_examples": [
+    {
+      "language": "hi",
+      "source": "\u0915\u0932 \u0936\u093e\u092e 5:30 \u092c\u091c\u0947 \u0915\u092e\u0930\u093e 204 \u092e\u0947\u0902 \u092e\u093f\u0932\u094b\u0964",
+      "translation": "Meet in Room 204 at 5:30 tomorrow evening.",
+      "uncertainty": [
+        "hindi_kal_temporal_direction_ambiguous"
+      ]
+    },
+    {
+      "language": "mr",
+      "source": "\u0909\u0926\u094d\u092f\u093e \u0926\u0941\u092a\u093e\u0930\u0940 \u0969:\u0969\u0966 \u0935\u093e\u091c\u0924\u093e \u0916\u094b\u0932\u0940 \u0968\u0966\u096a \u092e\u0927\u094d\u092f\u0947 \u092d\u0947\u091f\u0942\u092f\u093e.",
+      "translation": "See you tomorrow afternoon at 3:30 in room 204.",
+      "uncertainty": []
+    },
+    {
+      "language": "hi",
+      "source": "\u092e\u0947\u0930\u0947 \u092a\u093f\u0924\u093e \u0915\u094b \u0938\u093e\u0901\u0938 \u0928\u0939\u0940\u0902 \u0906 \u0930\u0939\u0940, \u0924\u0941\u0930\u0902\u0924 \u092e\u0926\u0926 \u0915\u0930\u094b\u0964",
+      "translation": "My father is not breathing, help immediately.",
+      "uncertainty": []
+    },
+    {
+      "language": "hi",
+      "source": "\u0906\u091c \u0915\u094d\u0932\u093e\u0938 \u0930\u0926\u094d\u0926 \u0928\u0939\u0940\u0902 \u0939\u0948, 5:30 \u092c\u091c\u0947 \u092e\u093f\u0932\u094b.",
+      "translation": "The class is not canceled today, meet at 5:30.",
+      "uncertainty": []
+    }
+  ],
+  "service_runtime": {
+    "model_load_seconds": 6.1535,
+    "first_cold_request_seconds": 6.9754,
+    "warm_translation_latency_seconds_range": [
+      0.4198,
+      0.9641
+    ],
+    "service_process_rss_sample_bytes": 957476864,
+    "torch_cuda_available": false,
+    "gpu_memory_sample_mib": "3125 / 6144 (Ollama model resident; IndicTrans2 is CPU-only)"
+  },
+  "authenticated_pipeline": {
+    "service_disabled_existing_live_expectations": "covered in the unchanged parameterized Stage 1 live integration matrix",
+    "service_enabled": "3 synthetic authenticated cases passed: Hindi medical emergency, Marathi scheduled message, and Hindi kal temporal ambiguity",
+    "service_unavailable": "1 synthetic authenticated case passed; original persisted, status FAILED, REVIEW_REQUIRED, no draft",
+    "Hindi_emergency": "persisted EMERGENCY_REVIEW/HIGH; authorized_action=false; no outbox draft because workflow required owner review",
+    "Marathi": "persisted translated source plus LOW APPROVAL_REVIEW; authorized_action=false; no draft because owner review required",
+    "Hindi_kal": "persisted relative-day ambiguity and translation uncertainty; workflow ended in LOW review with no authorized action or draft"
+  },
+  "verification": {
+    "focused_service_and_normalization_tests": "18 passed",
+    "full_backend": "171 passed, 22 deselected",
+    "explicit_live_integration": "22 passed",
+    "frontend_build": "passed"
+  },
+  "limitations": [
+    "six synthetic scenarios only; no fresh broad held-out set",
+    "two repeated runs show semantic decision variance",
+    "minimal semantic and translation-assisted recommendation accuracy are both 3/6 in each run",
+    "semantic evidence validity was 2/6 for minimal and 1-2/6 for translation-assisted",
+    "one Marathi faculty deadline remained without the expected reminder recommendation in both runs",
+    "one incomplete-history message generated an unnecessary low approval recommendation",
+    "pipeline acceptance used two translated cases plus one unavailable-service case; it is not production readiness evidence"
+  ]
+}

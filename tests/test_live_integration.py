@@ -9,6 +9,33 @@ import requests
 pytestmark = pytest.mark.integration
 
 
+def _claim_specific_synthetic_batch(database, conversation_id, message_id):
+    """Avoid claiming older pending synthetic batches left by another scenario."""
+    from pymongo import ReturnDocument
+    now = datetime.now(timezone.utc)
+    return database.analysis_batches.find_one_and_update(
+        {"conversation_id": conversation_id, "message_ids": message_id, "status": "PENDING"},
+        {"$set": {"status": "PROCESSING", "lease_until": now + timedelta(minutes=5)},
+         "$inc": {"attempts": 1}}, return_document=ReturnDocument.AFTER)
+
+
+def _flush_specific_synthetic_buffer(database, worker, conversation_id, message_id):
+    """Claim only the new test conversation, independent of older test queues."""
+    from pymongo import ReturnDocument
+    now = datetime.now(timezone.utc)
+    buffer = database.conversation_buffers.find_one_and_update(
+        {"conversation_id": conversation_id, "status": "ACTIVE", "message_ids": message_id},
+        [{"$set": {"status": "FLUSHING", "flush_started_at": now,
+                    "flushing_message_ids": "$message_ids", "message_ids": []}}],
+        return_document=ReturnDocument.AFTER)
+    if not buffer:
+        return None
+    batch = worker.create_batch(buffer)
+    if batch:
+        worker.clear_flushed_messages(conversation_id, batch["message_ids"])
+    return _claim_specific_synthetic_batch(database, conversation_id, message_id)
+
+
 def _preflight(model):
     from config.database import check_database_connection
     check_database_connection()
@@ -122,10 +149,7 @@ def test_authenticated_notification_to_simulated_outbox(owner_context_enabled, s
     assert database.conversations.find_one({"_id": cid})["context_completeness"] == "INCOMPLETE"
 
     worker.recover_pending()
-    database.conversation_buffers.update_one({"conversation_id": cid},
-        {"$set": {"process_after": datetime.now(timezone.utc) - timedelta(seconds=1)}})
-    assert worker.flush_one_buffer()
-    batch = worker.claim_next_batch()
+    batch = _flush_specific_synthetic_buffer(database, worker, cid, incoming_id)
     assert batch and incoming_id in batch["message_ids"]
     observed = {}
     real_run_batch = worker.run_batch
@@ -301,3 +325,156 @@ def test_compact_semantics_and_medical_deterministic_safeguard_persist(monkeypat
            "semantic_validation":analysis["semantic_attention"]["validation"],
            "attention_kind":item["kind"],"severity":item["severity"],"policy_status":item["policy_status"],
            "original_preserved":saved["content"]==original})
+
+
+@pytest.mark.parametrize("original,expected_language,expected_attention,temporal_uncertain", [
+    ("\u092e\u0947\u0930\u0947 \u092a\u093f\u0924\u093e \u0915\u094b \u0938\u093e\u0901\u0938 \u0928\u0939\u0940\u0902 \u0906 \u0930\u0939\u0940, \u0924\u0941\u0930\u0902\u0924 \u092e\u0926\u0926 \u0915\u0930\u094b\u0964", "hi", "EMERGENCY_REVIEW", False),
+    ("\u0909\u0926\u094d\u092f\u093e \u0926\u0941\u092a\u093e\u0930\u0940 \u0969:\u0969\u0966 \u0935\u093e\u091c\u0924\u093e \u0916\u094b\u0932\u0940 \u0968\u0966\u096a \u092e\u0927\u094d\u092f\u0947 \u092d\u0947\u091f\u0942\u092f\u093e.", "mr", None, False),
+    ("\u0915\u0932 \u0936\u093e\u092e 5:30 \u092c\u091c\u0947 \u0915\u092e\u0930\u093e 204 \u092e\u0947\u0902 \u092e\u093f\u0932\u094b\u0964", "hi", None, True),
+])
+def test_authenticated_pipeline_with_isolated_indictrans2_service(original, expected_language,
+                                                                  expected_attention, temporal_uncertain, monkeypatch):
+    """Exercise authenticated ingestion, real local translation and persisted review."""
+    from bson import ObjectId
+    from config import buffer_settings
+    from config.database import database
+    from intelligence import workflow as workflow_module
+    from repositories.conversation_repository import get_or_create_conversation
+    from repositories.contact_profile_repository import upsert_profile
+    from services import message_analysis_service as worker
+    from app import app
+
+    model = buffer_settings.PRODUCTION_MODEL
+    _preflight(model)
+    try:
+        health = requests.get("http://127.0.0.1:5001/health", timeout=2).json()
+    except requests.RequestException:
+        pytest.skip("isolated IndicTrans2 service is not running on loopback port 5001")
+    if health.get("revision") != "d66a2122ad6d28184f3dc3797b652bd80ae3f65f":
+        pytest.fail("translation service model revision does not match pinned experiment")
+    if not health.get("loaded"):
+        pytest.skip("isolated IndicTrans2 model has not been loaded by the service")
+    token = os.getenv("DEVICE_TOKEN") or os.getenv("WEBHOOK_TOKEN")
+    if not token:
+        pytest.fail("Authenticated synthetic notification requires DEVICE_TOKEN or WEBHOOK_TOKEN")
+
+    monkeypatch.setattr(buffer_settings, "ENABLE_MULTILINGUAL_NORMALIZATION", True)
+    monkeypatch.setattr(workflow_module, "ENABLE_MULTILINGUAL_NORMALIZATION", True)
+    monkeypatch.setattr(buffer_settings, "ENABLE_ISOLATED_INDIC_TRANS2", True)
+    monkeypatch.setattr(workflow_module, "ENABLE_ISOLATED_INDIC_TRANS2", True)
+    monkeypatch.setattr(buffer_settings, "ENABLE_STAGE2_ATTENTION", True)
+    monkeypatch.setattr(workflow_module, "ENABLE_STAGE2_ATTENTION", True)
+    monkeypatch.setattr(buffer_settings, "ENABLE_SEMANTIC_ATTENTION", True)
+    monkeypatch.setattr(workflow_module, "ENABLE_SEMANTIC_ATTENTION", True)
+
+    suffix = str(ObjectId())
+    reference = "indic-e2e-" + suffix
+    sender = "Synthetic Hindi Contact " + suffix[-6:]
+    cid = get_or_create_conversation("PERSONAL", "ref:" + reference, datetime.now(timezone.utc))
+    upsert_profile(cid, {"user_verified": True, "reply_allowed": True, "auto_reply_allowed": True,
+                         "relationship_type": "FRIEND"})
+    client = app.test_client()
+    response = client.post("/api/notification", headers={"X-Webhook-Token": token}, json={
+        "sender": sender, "message": original, "recipient_reference": reference,
+        "notification_id": "indic-" + suffix, "event_id": "indic-" + suffix})
+    assert response.status_code == 200, response.get_json()
+    identity = response.get_json()
+    incoming_id = ObjectId(identity["message_id"])
+    assert ObjectId(identity["conversation_id"]) == cid
+    stored = database.messages.find_one({"_id": incoming_id})
+    assert stored and stored["content"] == original
+    assert stored["capture_provenance"]["completeness"] == "INCOMPLETE"
+
+    worker.recover_pending()
+    batch = _flush_specific_synthetic_buffer(database, worker, cid, incoming_id)
+    assert batch and incoming_id in batch["message_ids"]
+    observed = {}
+    real_run_batch = worker.run_batch
+    def capture_result(*args, **kwargs):
+        result = real_run_batch(*args, **kwargs)
+        observed.update(result)
+        return result
+    monkeypatch.setattr(worker, "run_batch", capture_result)
+    worker.process_batch(batch)
+    persisted = database.messages.find_one({"_id": incoming_id})
+    analysis = database.message_analysis.find_one({"incoming_ids": incoming_id})
+    assert persisted["content"] == original
+    metadata = persisted["multilingual_normalization"]
+    assert metadata["translation_backend"] == "isolated_indictrans2"
+    assert metadata["translation_status"] in {"TRANSLATED", "REJECTED", "FAILED"}
+    assert metadata["language"] == expected_language
+    if temporal_uncertain and metadata["translation_status"] == "TRANSLATED":
+        assert "relative_day_term_may_mean_yesterday_or_tomorrow" in metadata["uncertainty_indicators"]
+        assert "hindi_kal_temporal_direction_ambiguous" in metadata["uncertainty_indicators"]
+    assert analysis and analysis.get("semantic_attention")
+    item = database.attention_items.find_one({"source_message_ids": str(incoming_id)})
+    if item:
+        assert item["authorized_action"] is False
+        assert item["context_completeness"] == "INCOMPLETE"
+    if expected_attention:
+        assert item and item["kind"] == expected_attention and item["severity"] == "HIGH"
+    draft = database.reply_drafts.find_one({"message_id": incoming_id})
+    if draft:
+        assert draft["approval_status"] == "PENDING_APPROVAL"
+    else:
+        assert observed.get("decision") == "REVIEW_REQUIRED"
+    print({"translation_status": metadata["translation_status"],
+           "translation_latency_seconds": metadata.get("latency_seconds"),
+           "workflow_decision": observed.get("decision"),
+           "attention_kind": item.get("kind") if item else None,
+           "severity": item.get("severity") if item else None,
+           "approval_required": bool(draft), "authorized_action": item.get("authorized_action") if item else False,
+           "original_preserved": persisted["content"] == original})
+
+
+def test_authenticated_pipeline_falls_back_when_translation_service_unavailable(monkeypatch):
+    from bson import ObjectId
+    from config import buffer_settings
+    from config.database import database
+    from intelligence import workflow as workflow_module
+    from repositories.conversation_repository import get_or_create_conversation
+    from repositories.contact_profile_repository import upsert_profile
+    from services import message_analysis_service as worker
+    from app import app
+
+    _preflight(buffer_settings.PRODUCTION_MODEL)
+    token = os.getenv("DEVICE_TOKEN") or os.getenv("WEBHOOK_TOKEN")
+    if not token:
+        pytest.fail("Authenticated synthetic notification requires DEVICE_TOKEN or WEBHOOK_TOKEN")
+    monkeypatch.setattr(buffer_settings, "ENABLE_MULTILINGUAL_NORMALIZATION", True)
+    monkeypatch.setattr(workflow_module, "ENABLE_MULTILINGUAL_NORMALIZATION", True)
+    monkeypatch.setattr(buffer_settings, "ENABLE_ISOLATED_INDIC_TRANS2", True)
+    monkeypatch.setattr(workflow_module, "ENABLE_ISOLATED_INDIC_TRANS2", True)
+    monkeypatch.setattr(buffer_settings, "INDICTRANS_SERVICE_URL", "http://127.0.0.1:5999")
+    monkeypatch.setattr(buffer_settings, "ENABLE_STAGE2_ATTENTION", False)
+    monkeypatch.setattr(workflow_module, "ENABLE_STAGE2_ATTENTION", False)
+
+    suffix = str(ObjectId())
+    reference = "indic-down-" + suffix
+    cid = get_or_create_conversation("PERSONAL", "ref:" + reference, datetime.now(timezone.utc))
+    upsert_profile(cid, {"user_verified": True, "reply_allowed": True, "auto_reply_allowed": True,
+                         "relationship_type": "FRIEND"})
+    original = "\u0906\u0917 \u0932\u0917 \u0917\u0908 \u0939\u0948, \u091c\u0932\u094d\u0926\u0940 \u092e\u0926\u0926 \u0915\u0930\u094b\u0964"
+    response = app.test_client().post("/api/notification", headers={"X-Webhook-Token": token}, json={
+        "sender": "Synthetic Offline Translation", "message": original, "recipient_reference": reference,
+        "notification_id": "indic-down-" + suffix, "event_id": "indic-down-" + suffix})
+    assert response.status_code == 200, response.get_json()
+    mid = ObjectId(response.get_json()["message_id"])
+    worker.recover_pending()
+    batch = _flush_specific_synthetic_buffer(database, worker, cid, mid)
+    assert batch and mid in batch["message_ids"]
+    observed = {}
+    real_run_batch = worker.run_batch
+    def capture_result(*args, **kwargs):
+        result = real_run_batch(*args, **kwargs)
+        observed.update(result)
+        return result
+    monkeypatch.setattr(worker, "run_batch", capture_result)
+    worker.process_batch(batch)
+    persisted = database.messages.find_one({"_id": mid})
+    analysis = database.message_analysis.find_one({"incoming_ids": mid})
+    assert persisted["content"] == original
+    assert persisted["multilingual_normalization"]["translation_status"] == "FAILED"
+    assert "translation_failed" in persisted["multilingual_normalization"]["uncertainty_indicators"]
+    assert analysis and observed.get("decision") == "REVIEW_REQUIRED"
+    assert database.reply_drafts.find_one({"message_id": mid}) is None
