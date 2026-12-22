@@ -1,0 +1,49 @@
+{
+  "workaround": "application-level numeric clock masking before IndicProcessor; exact marker restoration with count/order checks; no third-party file changes",
+  "pins": {
+    "IndicTransToolkit": "1.1.1",
+    "indic-nlp-library-itt": "0.1.1",
+    "transformers": "4.57.6",
+    "torch": "2.15.0+cpu",
+    "model": "ai4bharat/indictrans2-indic-en-dist-200M",
+    "revision": "d66a2122ad6d28184f3dc3797b652bd80ae3f65f"
+  },
+  "observed_preprocessing": [
+    {
+      "source": "\u0915\u0932 5:30 \u092c\u091c\u0947",
+      "masked": "\u0915\u0932 9911000 \u092c\u091c\u0947",
+      "preprocessed": "hin_Deva eng_Latn \u0915\u0932 9911000 \u092c\u091c\u0947",
+      "restored": "5:30"
+    },
+    {
+      "source": "\u0909\u0926\u094d\u092f\u093e \u0969:\u0969\u0966 \u0935\u093e\u091c\u0924\u093e room 204",
+      "digit_normalized": "\u0909\u0926\u094d\u092f\u093e 3:30 \u0935\u093e\u091c\u0924\u093e room 204",
+      "masked": "\u0909\u0926\u094d\u092f\u093e 9911000 \u0935\u093e\u091c\u0924\u093e room 204",
+      "preprocessed": "mar_Deva eng_Latn \u0909\u0926\u094d\u092f\u093e 9911000 \u0935\u093e\u091c\u0924\u093e room 204",
+      "restored": "3:30"
+    },
+    {
+      "source": "\u0926\u0941\u0903\u0916 10:30 room 204",
+      "masked": "\u0926\u0941\u0903\u0916 9911000 room 204",
+      "visarga_survives": "\u0926\u0941\u0903\u0916"
+    },
+    {
+      "source": "18 January room 204",
+      "masked_unchanged": true
+    },
+    {
+      "source": "5:30 then 10:30",
+      "masked": "9911000 then 9911001",
+      "restored": "5:30 then 10:30"
+    }
+  ],
+  "runtime_compatibility": {
+    "backend_venv_torch": "2.15.0+cpu",
+    "backend_venv_transformers": "5.27.1",
+    "IndicTransToolkit_import": "unavailable",
+    "previously_tested_isolated_transformers": "4.57.6",
+    "status": "not compatible in current application venv; model integration not attempted"
+  },
+  "comparison": "The existing entity_masked diagnostic uses long numeric tokens to activate the same toolkit ID-placeholder mechanism. Its previous 28-case manual result (24 confirmed, 2 uncertain, 2 failed; exact entities 41/41) is the nearest empirical baseline. Sidecar had the same meaning and entity scores, with stricter source-to-output alignment and temporal uncertainty handling.",
+  "not_run": "No corrected application model route or attention end-to-end paired replay was run because the application venv lacks the toolkit and uses an incompatible Transformers major version."
+}
