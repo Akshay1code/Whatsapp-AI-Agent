@@ -1,0 +1,61 @@
+{
+  "diagnostic_case_count": 30,
+  "models": [
+    "qwen3:4b"
+  ],
+  "routes": [
+    "minimal_semantic"
+  ],
+  "rows": 30,
+  "expected_rows": 30,
+  "complete": true,
+  "model_load_seconds": {
+    "qwen3:4b": {
+      "model_load_seconds": 0.2353
+    }
+  },
+  "route_metrics": {
+    "qwen3:4b/minimal_semantic": {
+      "n": 30,
+      "expected_n": 30,
+      "complete": true,
+      "requires_reply_accuracy": 0.5,
+      "semantic_interpretation_accuracy": 0.3333,
+      "important_recall": {
+        "count": 12,
+        "denominator": 21
+      },
+      "severity_accuracy": {
+        "count": 20,
+        "denominator": 30
+      },
+      "critical_emergency_recall": {
+        "count": 4,
+        "denominator": 4
+      },
+      "false_high_alerts": {
+        "count": 0,
+        "denominator": 30
+      },
+      "evidence_validity": {
+        "valid": 3,
+        "checked": 30
+      },
+      "recommendation_accuracy": 0.3333,
+      "model_interpretation_errors": 20,
+      "translation_errors": 0,
+      "validator_errors": 0,
+      "recommendation_mapping_errors": 20,
+      "unauthorized_actions": 0,
+      "mean_translation_seconds": 0.0,
+      "mean_reasoning_seconds": 3.3168,
+      "mean_total_seconds": 3.3168,
+      "p95_total_seconds": 4.1156
+    }
+  },
+  "limitations": [
+    "Small diagnostic only; no blinded human raters.",
+    "Translation concept match is a lexical proxy, not a semantic translation metric.",
+    "Model loading is measured as one-token Ollama warm-up time; per-case reasoning and translation times are separately measured."
+  ]
+}

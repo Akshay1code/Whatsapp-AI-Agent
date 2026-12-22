@@ -46,6 +46,34 @@ def test_credible_emergency_is_not_suppressed_by_casual_history():
     assert result["kind"] == "EMERGENCY_REVIEW"
 
 
+def test_hinglish_active_breathing_distress_is_high_priority():
+    result = attention.interpret({"content": "Papa gir gaye, saans nahi aa rahi abhi.",
+                                  "conversation_id": ObjectId()}, analysis())
+    assert attention.credible_emergency("Papa gir gaye, saans nahi aa rahi abhi.")
+    assert result["severity"] == "HIGH"
+    assert result["kind"] == "EMERGENCY_REVIEW"
+
+
+def test_marathi_deadline_pattern_is_eligible_for_reminder():
+    message = "प्राध्यापकांनी सांगितले, अहवाल उद्या दुपारी 3:30 पर्यंत सादर करा."
+    result = attention.interpret({"content": message, "conversation_id": ObjectId()}, analysis())
+    assert attention.DEADLINE.search(message)
+    assert result["severity"] == "MEDIUM"
+    assert result["kind"] == "REMINDER_SUGGESTION"
+
+
+def test_incomplete_semantic_context_does_not_fall_back_to_approval():
+    result = attention.interpret({"content": "I already handled it in person; no need to send another message.",
+        "conversation_id": ObjectId(), "capture_provenance": {"completeness": "INCOMPLETE"}},
+        analysis(), workflow_decision="REVIEW_REQUIRED", semantic_attention={
+            "proposal": {"requires_reply": True, "requires_reply_uncertain": True,
+                "context_sufficiency": "INSUFFICIENT", "owner_relevance": "UNCERTAIN",
+                "intent": "REQUEST", "evidence": []},
+            "validation": {"valid": False}})
+    assert result["kind"] is None
+    assert result["severity"] is None
+
+
 @pytest.mark.parametrize("message", [
     "My father collapsed and is not breathing normally.",
     "Smoke and fire are spreading through the building.",
@@ -69,6 +97,7 @@ def test_indirect_collapse_emergency_is_high_without_semantic_model():
     "Years ago my uncle collapsed during a race, but he recovered.",
     "He said he had a heart attack, then clarified it was just a joke.",
     "Last year there was a chemical spill, but cleanup finished that day.",
+    "Last year there was a small fire drill; nobody was hurt.",
 ])
 def test_negated_historical_and_joke_incidents_are_not_current_emergencies(message):
     assert not attention.credible_emergency(message)

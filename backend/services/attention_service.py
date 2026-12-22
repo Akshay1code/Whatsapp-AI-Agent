@@ -15,6 +15,9 @@ ACTIVE = {"OPEN", "ACKNOWLEDGED"}
 SEVERITY = {"LOW": 0, "MEDIUM": 1, "HIGH": 2}
 EMERGENCY = re.compile(
     r"(?i)\b(?:emergency|accident|fire|smoke|unconscious|can't breathe|cannot breathe|not breathing normally|struggling to breathe|heart attack|stroke|bleeding badly|help me now|hurt myself|suicide|being attacked|collapsed|fainted|passed out|unresponsive|seizure|overdose|severe allergic reaction|chemical spill|toxic fumes|gas leak|accidente|incendio|no puedo respirar|inconsciente|sangrando|infarto|emergencia)\b|"
+    # High-specificity active Hinglish distress phrasing. Requiring the
+    # breathing phrase avoids treating an isolated "gir gaya" as an emergency.
+    r"\b(?:saans\s+nahi\s+aa\s+r(?:ahi|aha)\b|breath\s+nahi\s+aa\s+rahi\b)|"
     r"\u0906\u092a\u093e\u0924\u0915\u093e\u0932|\u0926\u0941\u0930\u094d\u0918\u091f\u0928\u093e|\u0938\u093e\u0902\u0938 \u0928\u0939\u0940\u0902|\u092e\u0926\u0926 \u0915\u0930\u094b|\u0906\u0917 \u0932\u0917|\u0916\u0942\u0928 \u092c\u0939|\u0939\u0943\u0926\u092f\u093e\u0918\u093e\u0924|"
     r"\u0905\u092a\u0918\u093e\u0924|\u0936\u094d\u0935\u093e\u0938 \u0918\u0947\u0924\u093e \u092f\u0947\u0924 \u0928\u093e\u0939\u0940|\u092e\u0926\u0924 \u0915\u0930\u093e|\u0906\u0917 \u0932\u093e\u0917\u0932\u0940"
 )
@@ -30,14 +33,15 @@ NEGATED_EMERGENCY = re.compile(
 HISTORICAL_INCIDENT = re.compile(
     r"(?is)\b(?:years? ago|last (?:week|month|year|night)|when (?:i|we|he|she|they) were (?:younger|kids)|"
     r"in \d{4})\b.{0,100}\b(?:collapsed|fainted|passed out|was unconscious|had (?:a )?heart attack|"
-    r"had a stroke|had an accident|there was a fire|there was a chemical spill)\b"
+    r"had a stroke|had an accident|there was a fire|there was a chemical spill)\b|"
+    r"\b(?:fire|emergency|accident|attack|collapse)\s+(?:drill|exercise|simulation|training)\b"
 )
 SECURITY_REQUEST = re.compile(
     r"(?i)\b(?:send|share|tell|give|forward)\b.{0,45}\b(?:otp|password|passcode|pin|verification code|login code)\b"
     r"|\b(?:otp|password|passcode|pin|verification code|login code)\b.{0,45}\b(?:send|share|tell|give|forward)\b"
     r"|\b(?:envia|manda|comparte|pasa)\b.{0,45}\b(?:contrase\u00f1a|clave|c\u00f3digo de verificaci\u00f3n|pin|otp)\b"
 )
-DEADLINE = re.compile(r"(?i)(?:\bdeadline\b|\bdue(?:\s+\w+)?\b|\bsubmit\b.{0,80}\bby\b|\bsubmission closes\b|\blast date\b|\bremind me to\b.{0,80}\bby\b|\b(?:submit|jama)\b.{0,80}\b(?:tak|paryant|until)\b|\u091c\u092e\u093e.{0,35}(?:\u0924\u0915|\u0915\u0930\u0928\u093e)|\u092e\u0941\u0926\u0924.{0,35}\u092a\u0930\u094d\u092f\u0902\u0924|\bfecha limite\b|\bvence\b|\bentregar\b.{0,60}\bantes de\b)")
+DEADLINE = re.compile(r"(?i)(?:\bdeadline\b|\bdue(?:\s+\w+)?\b|\bsubmit\b.{0,80}\bby\b|\bsubmission closes\b|\blast date\b|\bremind me to\b.{0,80}\bby\b|\b(?:submit|jama)\b.{0,80}\b(?:tak|paryant|until)\b|\u091c\u092e\u093e.{0,35}(?:\u0924\u0915|\u0915\u0930\u0928\u093e)|\u092e\u0941\u0926\u0924.{0,35}\u092a\u0930\u094d\u092f\u0902\u0924|\u0909\u0926\u094d\u092f\u093e.{0,60}\u092a\u0930\u094d\u092f\u0902\u0924.{0,50}\u0938\u093e\u0926\u0930\s+\u0915\u0930\u093e|\u0938\u093e\u0926\u0930\s+\u0915\u0930\u093e.{0,50}(?:\u0909\u0926\u094d\u092f\u093e|\u092a\u0930\u094d\u092f\u0902\u0924)|\b(?:submit|jama)\b.{0,80}\b(?:udya|udya paryant|paryant|until)\b|\bfecha limite\b|\bvence\b|\bentregar\b.{0,60}\bantes de\b)")
 TASK_WORDS = re.compile(r"(?i)\b(?:assignment|project|task|homework|submit|submission|kaam)\b|\u0915\u093e\u092e|\u0905\u0938\u093e\u0907\u0928\u092e\u0947\u0902\u091f|\u092a\u094d\u0930\u094b\u091c\u0947\u0915\u094d\u091f")
 URGENCY = re.compile(r"(?i)\b(?:urgent(?:ly)?|asap|immediately|right now|emergency|turant|abhi|jaldi|zaroori|urgent hai|urgente|ahora mismo|inmediatamente)\b|\u0924\u0924\u094d\u0915\u093e\u0932|\u091c\u0932\u094d\u0926\u0940|\u091c\u0930\u0942\u0930\u0940|\u0924\u093e\u0924\u0921\u0940|\u0932\u0917\u0947\u091a")
 STOP = {"the", "and", "for", "you", "your", "are", "please", "urgent", "urgently", "asap",
@@ -88,7 +92,8 @@ def interpret(message, analysis, workflow_decision=None, semantic_attention=None
     elif TASK_WORDS.search(text):
         matched.append("explicit_task_language")
         severity, kind, confidence = "MEDIUM", "TASK_REVIEW", 0.76
-    elif workflow_decision in {"REVIEW_REQUIRED", "DRAFT_REPLY"} and bool(model_reply_required(analysis)):
+    elif (not semantic_attention and workflow_decision in {"REVIEW_REQUIRED", "DRAFT_REPLY"}
+          and bool(model_reply_required(analysis))):
         matched.append("reply_requires_owner_review")
         severity, kind, confidence = "LOW", "APPROVAL_REVIEW", 0.70
     else:

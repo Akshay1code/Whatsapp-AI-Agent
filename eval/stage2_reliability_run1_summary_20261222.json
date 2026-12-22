@@ -1,0 +1,89 @@
+{
+  "diagnostic_case_count": 30,
+  "models": [
+    "qwen3:4b"
+  ],
+  "routes": [
+    "existing_deterministic",
+    "minimal_semantic"
+  ],
+  "rows": 60,
+  "expected_rows": 60,
+  "complete": true,
+  "route_metrics": {
+    "qwen3:4b/existing_deterministic": {
+      "n": 30,
+      "expected_n": 30,
+      "complete": true,
+      "requires_reply_accuracy": 0.6333,
+      "semantic_interpretation_accuracy": 0.6333,
+      "important_recall": {
+        "count": 19,
+        "denominator": 21
+      },
+      "severity_accuracy": {
+        "count": 20,
+        "denominator": 30
+      },
+      "critical_emergency_recall": {
+        "count": 4,
+        "denominator": 4
+      },
+      "false_high_alerts": {
+        "count": 1,
+        "denominator": 30
+      },
+      "evidence_validity": {
+        "valid": 0,
+        "checked": 0
+      },
+      "recommendation_accuracy": 0.4667,
+      "model_interpretation_errors": 11,
+      "translation_errors": 0,
+      "validator_errors": 0,
+      "recommendation_mapping_errors": 16,
+      "unauthorized_actions": 0,
+      "mean_translation_seconds": 0,
+      "mean_reasoning_seconds": 1.6624,
+      "mean_total_seconds": 1.6624,
+      "p95_total_seconds": 2.2547
+    },
+    "qwen3:4b/minimal_semantic": {
+      "n": 30,
+      "expected_n": 30,
+      "complete": true,
+      "requires_reply_accuracy": 0.5,
+      "semantic_interpretation_accuracy": 0.3333,
+      "important_recall": {
+        "count": 12,
+        "denominator": 21
+      },
+      "severity_accuracy": {
+        "count": 19,
+        "denominator": 30
+      },
+      "critical_emergency_recall": {
+        "count": 4,
+        "denominator": 4
+      },
+      "false_high_alerts": {
+        "count": 1,
+        "denominator": 30
+      },
+      "evidence_validity": {
+        "valid": 3,
+        "checked": 30
+      },
+      "recommendation_accuracy": 0.3333,
+      "model_interpretation_errors": 20,
+      "translation_errors": 0,
+      "validator_errors": 0,
+      "recommendation_mapping_errors": 20,
+      "unauthorized_actions": 0,
+      "mean_translation_seconds": 0,
+      "mean_reasoning_seconds": 2.8027,
+      "mean_total_seconds": 2.8027,
+      "p95_total_seconds": 3.4579
+    }
+  }
+}
