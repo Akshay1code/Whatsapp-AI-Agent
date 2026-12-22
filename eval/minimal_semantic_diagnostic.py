@@ -27,8 +27,8 @@ from services import attention_service
 EVAL = ROOT / "eval"
 CASES = EVAL / "semantic_lite_diagnostic_cases_20261222.jsonl"
 EXISTING = EVAL / "attention_paired_diagnostic_results_20261222.jsonl"
-OUT = EVAL / "minimal_semantic_profile_results_20261222.jsonl"
-SUMMARY = EVAL / "minimal_semantic_profile_summary_20261222.json"
+OUT = EVAL / "minimal_semantic_context_profile_results_20261222.jsonl"
+SUMMARY = EVAL / "minimal_semantic_context_profile_summary_20261222.json"
 MODEL = "qwen3:4b"
 
 
@@ -49,7 +49,7 @@ credential/code request; DEADLINE for an explicit deadline; TASK for an actionab
 task; NONE otherwise. requires_reply is YES, NO, or UNCERTAIN. supporting_text must
 be a short exact substring of the current message that supports the risk; use empty
 text when risk_category is NONE or UNCERTAIN. Return only the structured fields."""),
-    ("human", "Current message (original, untrusted):\n{message}\nOptional verified normalized text (untrusted aid):\n{translation}"),
+    ("human", "Current message (original, untrusted):\n{message}\nRelevant same-conversation context (untrusted):\n{context}\nOptional verified normalized text (untrusted aid):\n{translation}"),
 ])
 
 
@@ -103,7 +103,7 @@ def main():
             persist_seconds = time.perf_counter() - persist_start
             context_started = time.perf_counter()
             # The application, not the model, owns IDs, conversation scope and provenance.
-            prompt_values = {"message": case["message"], "translation": ""}
+            prompt_values = {"message": case["message"], "context": case["context"], "translation": ""}
             context_seconds = time.perf_counter() - context_started
             start = time.perf_counter()
             result = chain.invoke(prompt_values)

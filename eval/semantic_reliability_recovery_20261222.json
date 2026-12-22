@@ -60,19 +60,31 @@
     "field_mismatch_counts_overlap": true
   },
   "minimal_vs_compact_focused_diagnostic": {
-    "minimal": {
+    "minimal_context_aware": {
       "n": 14,
       "schema_valid": 14,
-      "risk_accuracy": 12,
-      "requires_reply_accuracy": 13,
-      "evidence_valid": 6,
-      "accepted": 2,
+      "risk_accuracy": [
+        13,
+        14
+      ],
+      "requires_reply_accuracy": [
+        13,
+        14
+      ],
+      "evidence_valid": [
+        7,
+        14
+      ],
+      "accepted": [
+        3,
+        14
+      ],
       "recommendation_accuracy": [
-        9,
+        10,
         14
       ],
       "important_recall": [
-        8,
+        9,
         9
       ],
       "critical_emergency_recall": [
@@ -81,25 +93,37 @@
       ],
       "false_high": 0,
       "mean_p95_seconds": [
-        1.3266,
-        2.1756
+        1.523,
+        4.1935
       ],
       "latency_components_seconds": {
-        "model_load_seconds": 0.00425,
-        "prompt_eval_seconds": 0.069757,
-        "generation_seconds": 1.237771,
-        "context_build_seconds": 1e-06,
-        "validation_and_policy_seconds": 0.001179,
-        "message_persistence_seconds": 0.002785
+        "model_load_seconds": 0.202,
+        "prompt_eval_seconds": 0.0653,
+        "generation_seconds": 1.2426,
+        "context_build_seconds": 0.0,
+        "validation_and_policy_seconds": 0.0012,
+        "message_persistence_seconds": 0.0029
       }
     },
-    "compact": {
+    "compact_current_replay": {
       "n": 14,
       "schema_valid": 14,
-      "risk_accuracy": 0,
-      "requires_reply_accuracy": 0,
-      "evidence_valid": 4,
-      "accepted": 1,
+      "risk_accuracy": [
+        12,
+        14
+      ],
+      "requires_reply_accuracy": [
+        5,
+        14
+      ],
+      "evidence_valid": [
+        4,
+        14
+      ],
+      "accepted": [
+        1,
+        14
+      ],
       "recommendation_accuracy": [
         7,
         14
@@ -124,7 +148,9 @@
         "validation_policy_seconds": 0.000743,
         "message_persistence_seconds": 0.003517
       }
-    }
+    },
+    "historical_compact_result": "10/14 recommendation accuracy from earlier preserved run",
+    "interpretation": "minimal scored better than the current compact replay, but not consistently better than earlier compact; no held-out expansion justified"
   },
   "latency_root_cause": {
     "historical_paired_runner_order": "case-major; qwen3:4b -> qwen2.5:3b -> gemma3:4b per case, repeatedly swapping local Ollama models",
@@ -186,5 +212,5 @@
     "assistant_model": "qwen2.5:3b",
     "flags_default_off": true
   },
-  "acceptance": "PARTIAL; no held-out expansion because improvement is unstable across same-case compact runs; no Stage 3 started"
+  "acceptance": "PARTIAL; context-aware minimal schema outperformed the current compact replay on this 14-case run but did not beat the earlier compact run consistently; no held-out expansion; no Stage 3 started"
 }
