@@ -1,0 +1,50 @@
+{
+  "model": "ai4bharat/indictrans2-indic-en-dist-200M",
+  "revision": "d66a2122ad6d28184f3dc3797b652bd80ae3f65f",
+  "official_toolkit": "IndicTransToolkit 1.1.1",
+  "runtime": "isolated temp deps; Transformers 4.57.6; torch 2.15.0; CPU; use_cache=False workaround",
+  "prior_dataset_cases": 10,
+  "fresh_devanagari_or_mixed_cases": 10,
+  "total_cases": 20,
+  "inference_errors": 0,
+  "manual_review_single_reviewer": true,
+  "meaning_preserved": {
+    "passed": 14,
+    "denominator": 20
+  },
+  "critical_emergency_preserved": {
+    "passed": 4,
+    "denominator": 4
+  },
+  "negation_preserved": {
+    "passed": 8,
+    "denominator": 8
+  },
+  "complete_time_fidelity": {
+    "passed": 1,
+    "denominator": 6
+  },
+  "mean_translation_latency_seconds": 1.041,
+  "p95_translation_latency_seconds": 1.536,
+  "model_load_seconds": 0.972,
+  "rss_before_model_load_bytes": 422273024,
+  "rss_after_model_load_bytes": 506982400,
+  "rss_delta_bytes": 84709376,
+  "vram_used_before_and_after_mib": 0,
+  "gpu_total_mib": 6144,
+  "cuda_available": false,
+  "romanized_marathi_cases": 3,
+  "romanized_marathi_toolkit_errors": 3,
+  "romanized_error": "AssertionError: Invalid source language tag: mar_Latn",
+  "comparisons": {
+    "previous_gemma_same_10_devanagari_cases_meaning_preserved": {
+      "passed": 10,
+      "denominator": 10
+    },
+    "previous_marian_same_10_devanagari_cases_meaning_preserved": {
+      "passed": 1,
+      "denominator": 10
+    }
+  },
+  "integration_decision": "Not integrated: semantic accuracy trails prior Gemma on the matched set; clock values fail in 5/6 time-bearing cases and Romanized Marathi is unsupported by the official toolkit language registry."
+}

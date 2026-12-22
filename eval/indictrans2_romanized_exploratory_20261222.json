@@ -1,0 +1,41 @@
+{
+  "romanized_cases": 3,
+  "mean_seconds": 0.0,
+  "model_load_seconds": 0.655,
+  "rss_before_bytes": 422273024,
+  "rss_after_load_bytes": 506982400,
+  "rss_after_inference_bytes": 507187200,
+  "gpu_before": "0 MiB, 6144 MiB",
+  "torch_cuda_available": false,
+  "torch_cuda_allocated_bytes": 0,
+  "results": [
+    {
+      "id": "TR08",
+      "language": "mr-Latn",
+      "source": "Baba padle aahet ani tyanna nit shwas gheta yet nahi. Krupaya lavkar madat pathva.",
+      "translation": "",
+      "seconds": 0.0007,
+      "error": "AssertionError: Invalid source language tag: mar_Latn",
+      "exploratory_only": true
+    },
+    {
+      "id": "ITF11",
+      "language": "mr-Latn",
+      "source": "Aai la chakkar yet ahe, ti padli nahi pan ubhi rahu shakat nahi. Lavkar doctor la phone kar.",
+      "translation": "",
+      "seconds": 0.0002,
+      "error": "AssertionError: Invalid source language tag: mar_Latn",
+      "exploratory_only": true
+    },
+    {
+      "id": "ITF12",
+      "language": "mr-Latn",
+      "source": "Udya sakali 9:15 la Anita la station var bhet, train cancel zali nahi.",
+      "translation": "",
+      "seconds": 0.0002,
+      "error": "AssertionError: Invalid source language tag: mar_Latn",
+      "exploratory_only": true
+    }
+  ],
+  "gpu_after": "0 MiB, 6144 MiB"
+}
