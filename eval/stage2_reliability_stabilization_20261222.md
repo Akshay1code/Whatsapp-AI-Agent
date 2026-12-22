@@ -2,7 +2,7 @@
 
 ## Scope and runtime
 
-This change keeps the existing attention and semantic components. It does not modify the isolated translation service or production model configuration. Runtime inspection reported `PRODUCTION_MODEL=qwen3:4b`; `ENABLE_STAGE2_ATTENTION`, `ENABLE_SEMANTIC_ATTENTION`, `ENABLE_ISOLATED_INDIC_TRANS2`, and `ENABLE_MULTILINGUAL_NORMALIZATION` were all false. The translation endpoint `http://127.0.0.1:5001/health` was not listening. No translation-assisted route was run in this session.
+This change keeps the existing attention and semantic components and does not modify the isolated translation service or production model configuration. Runtime inspection reported `PRODUCTION_MODEL=qwen3:4b`; `ENABLE_STAGE2_ATTENTION`, `ENABLE_SEMANTIC_ATTENTION`, `ENABLE_ISOLATED_INDIC_TRANS2`, and `ENABLE_MULTILINGUAL_NORMALIZATION` were all false. The service was initially stopped, then started from its existing `.venv` and cached snapshot for the live integration suite. The paired attention comparison did not add a translation-assisted route; A/B/C isolate deterministic mapping and two semantic extraction methods.
 
 ## Failure trace
 
@@ -11,12 +11,14 @@ This change keeps the existing attention and semantic components. It does not mo
 | Hinglish emergency downgraded | In saved IF04 rows, `Papa gir gaye, saans nahi aa rahi abhi.` was interpreted as semantic `emergency_type=NONE`, `urgency=LOW`, `context_sufficiency=INSUFFICIENT`, with no evidence. The deterministic emergency matcher missed the Romanized Hindi breathing phrase; its separate `abhi` urgency match yielded MEDIUM `URGENT_REVIEW`. | Deterministic risk assessment failed after LLM interpretation also missed the emergency. Added a high-specificity breathing-distress phrase to the existing emergency matcher. It results in HIGH `EMERGENCY_REVIEW`; policy still validates the persisted message and conversation. |
 | Faculty deadline lost / translation route inconsistent | Saved IF02 proposal contained a deadline quote, but proposal validation reported `semantic_support.deadline=false`; final recommendation validation returned `SEMANTIC_EVIDENCE_MISSING`. The translation output itself was “The professor said, submit the report by 3:30 tomorrow afternoon.” The deadline matcher had no corresponding Marathi form. | Evidence validation and recommendation validation rejected the claim at the Marathi deadline check. Added Marathi Devanagari and Romanized deadline forms to the existing `DEADLINE` matcher. A correct translation is no longer required for the independently recognizable Marathi source pattern. |
 | Incomplete-history control got approval | IF06 raw analysis said `requires_reply=true`; semantic proposal also said true but `requires_reply_uncertain=true`, `context_sufficiency=INSUFFICIENT`, and had no evidence. Semantic validation returned `valid=false` / `NO_VERIFIED_CURRENT_EVIDENCE`. The interpreter then fell through to the legacy raw reply flag and emitted LOW `APPROVAL_REVIEW`. | Recommendation selection improperly reused a weaker model output after semantic abstention. When a semantic bundle is present, the legacy reply-only fallback is now disabled. The incomplete-history control gets no attention item; the original incoming message remains persisted by the workflow. |
-| Low semantic evidence validity | The compact model omitted all `evidence_quotes` on 27/30 final semantic rows. The validator returned `valid=false`, `NO_VERIFIED_CURRENT_EVIDENCE`; the model often also marked context insufficient. | This originates in model interpretation/evidence production, not the source validator. No evidence rule was weakened. Direct deterministic signals still use the persisted original message and final policy check. Semantic evidence validity was only 3/30. |
+| Low semantic evidence validity | In each of two final compact-schema runs, the model omitted all `evidence_quotes` on 27/30 rows. The other 3/30 cited exact original spans; there were 0 malformed or cross-conversation references among these rows. Context was marked insufficient/unknown on 22/30. | The main failure is fact/evidence extraction, not evidence rejection. With no quote, the validator correctly returned `valid=false`; the 3 cited spans passed source integrity. Recommendation mapping was still wrong on 20/30 rows, mostly because supported deadline/action facts were missing and context was repeatedly marked insufficient. No evidence rule was weakened. |
 | Historical fire drill false HIGH | The existing emergency pattern matched “fire” in “Last year there was a small fire drill; nobody was hurt.” Existing historical/negation checks did not classify “fire drill” as an exercise. | Added drill/exercise/simulation/training phrasing to the existing historical incident exclusion. Post-fix diagnostic runs had 0/30 false HIGH alerts while retaining 4/4 critical-emergency recall. |
 
-The historical six-case fixture file `indictrans2_attention_focused_cases_20261222.jsonl` contains mojibake for its Hindi and Marathi messages (for example, UTF-8 Devanagari bytes displayed as `à¤…`). Those rows cannot establish language behavior for correctly encoded source text. They remain unchanged. New diagnostic rows in `stage2_reliability_diagnostic_20261222.jsonl` were written as valid UTF-8.
+Correction to the prior console-based inspection: Python decoded code points confirm the historical six-case fixture and the 30-case fixture are valid UTF-8 Devanagari. PowerShell's display rendered those characters as mojibake; the files themselves were not corrupted. The older rows remain unchanged. The evaluator now rejects replacement characters and common mojibake byte sequences before model warm-up or inference.
 
 ## Responsibility boundaries
+
+The audit found that the existing compact schema does **not** emit a final recommendation kind. It already has a separate deterministic mapper in `attention_service.interpret` and a persisted-source policy gate in `validate_recommendation`. The schema is still recommendation-oriented in its contents (emergency/security/deadline flags, urgency, importance, owner relevance) and asks for source quotes in the same inference. In the 30-case replay the main evidence problem was quote extraction: 27/30 outputs omitted quotes, while all 3/3 emitted quote sets passed exact source validation. Context was marked insufficient on 22/30, which prevented the mapper from applying some otherwise useful semantic facts. Thus the proposed change tested a smaller fact contract; it did not replace a missing recommender service.
 
 - **Message understanding:** the compact schema and prompt in `backend/intelligence/semantic_attention.py` interpret intent, reply need, emergency/security/deadline signals, relevance, context sufficiency, and exact quotes. Model confidence is not treated as calibrated.
 - **Context and owner relevance:** workflow context is built before analysis; `build_context_evidence` resolves context message IDs only within the active conversation. Capture completeness is passed explicitly. External text remains untrusted and cannot authorize owner instructions.
@@ -41,13 +43,37 @@ Both post-fix deterministic runs agreed on 29/30 severity/recommendation decisio
 
 The diagnostic covers English, Hinglish, Devanagari Hindi and Marathi, faculty, groups, deadlines, emergencies and controls, security, tasks, slang, ambiguity, and incomplete history. Direct classification recognized the two Marathi/Hindi deadline cases and produced reminders; the semantic model often omitted their deadline and evidence fields. The semantic route correctly abstained on both incomplete-history controls while the deterministic route produced an unnecessary approval on one of them. The deterministic route therefore remains more accurate overall; the hybrid route is not ready for broader evaluation.
 
+### Fact-extraction route (C)
+
+The fact schema was evaluated twice on the same rows; final fact outputs and recommendation decisions agreed on 30/30 cases. It returned facts and never selected a recommendation. Backend code adapted exact support quotes to application-owned message IDs, then reused `validate_proposal` and `attention_service.interpret` / `validate_recommendation` for deterministic mapping and policy checks.
+
+| Run | All four scored facts correct | Emergency fact | Security fact | Deadline fact | Reply fact | Evidence valid | Important recall | Critical emergency recall | False HIGH | Recommendation accuracy | Abstentions | Mean / P95 latency |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fact extraction, run 8 | 17/30 | 26/30 | 28/30 | 27/30 | 19/30 | 28/30 | 15/21 | 4/4 | 0/30 | 10/30 | 17/30 | 3.338 / 4.618 s |
+| Fact extraction, run 9 | 17/30 | 26/30 | 28/30 | 27/30 | 19/30 | 28/30 | 15/21 | 4/4 | 0/30 | 10/30 | 17/30 | 3.220 / 4.662 s |
+
+The first prompt draft (run 7) interpreted context sufficiency as complete conversation history: 30/30 rows were marked insufficient, 14/30 had all scored facts correct, and only 14/30 emitted any quote. Clarifying that sufficiency describes interpretability of the current message changed this to 30/30 sufficient and 30/30 with a quote. Two spans were nevertheless rejected; 28/30 passed source validation. The final route still got only 17/30 complete fact vectors correct, with reply need the weakest field (19/30), and recommendation accuracy remained 10/30. Evidence integrity improved substantially over compact semantic (28/30 vs 3/30), but this did not improve recommendation accuracy or important-message recall over compact semantic, and remained below deterministic recall (15/21 vs 19/21). It was also slower than the deterministic baseline. Keep this as an evaluation-only route; do not wire it into the product workflow.
+
+The fact schema and adapter are in `backend/intelligence/semantic_attention.py` (`AttentionFacts`, `normalize_attention_facts`, and `propose_attention_facts`). The resumable evaluator adds the `fact_extraction` route and records field accuracy separately. The new route is not enabled by any application flag and does not create or authorize actions.
+
+Reproduction commands (the exact cases are in `stage2_reliability_diagnostic_20261222.jsonl`):
+
+```powershell
+python eval/semantic_attention_diagnostic.py --model qwen3:4b --route existing_deterministic --data eval/stage2_reliability_diagnostic_20261222.jsonl --output stage2_reliability_run3_20261222.jsonl --summary stage2_reliability_run3_summary_20261222.json
+python eval/semantic_attention_diagnostic.py --model qwen3:4b --route minimal_semantic --data eval/stage2_reliability_diagnostic_20261222.jsonl --output stage2_reliability_run5_20261222.jsonl --summary stage2_reliability_run5_summary_20261222.json
+python eval/semantic_attention_diagnostic.py --model qwen3:4b --route fact_extraction --data eval/stage2_reliability_diagnostic_20261222.jsonl --output stage2_reliability_run8_20261222.jsonl --summary stage2_reliability_run8_summary_20261222.json
+```
+
+The synthetic diagnostic has no per-contact profile or owner preference records; it evaluates general attention mapping, not personalized ranking. Existing attention items remain generic human-review suggestions, and the experimental fact route is not connected to the product workflow.
+
 These are small synthetic measurements with hand-authored labels, not blinded human evaluation or production evidence. The existing evaluator does not measure semantic-support precision separately from source integrity, and no CPU/GPU/RAM utilization telemetry was collected. The route metrics report persisted-source evidence validation; they do not prove that every model interpretation was semantically correct.
 
 ## Verification
 
 - Targeted attention tests: 28 passed.
-- Full default backend suite: 175 passed, 23 integration tests deselected by the configured default marker.
-- Explicit live integration suite: 20 passed, 3 skipped. All three skips were because the isolated IndicTrans2 service was not running on loopback port 5001. Translation-assisted live pipeline behavior is not verified here.
+- Full default backend suite: 177 passed, 23 integration tests deselected by the configured default marker.
+- Explicit live integration suite: 23 passed, 177 deselected, 0 skipped after starting the isolated service.
+- Service warm-up used the existing cached snapshot on CPU, loaded in 7.1355 seconds. A synthetic Marathi input normalized to “Submit the report by 3:30 tomorrow afternoon.”; `3:30` remained in the verified entity sidecar, and negation, numeric, and temporal validation all passed. This is service/live-suite evidence, not paired attention-route evidence.
 - Isolated translation service local tests: 5 passed; translation implementation was not changed.
 - Frontend build was not run because no frontend files or interfaces changed.
 - Production model settings were unchanged. Experimental flags remained false. The live suite exercised simulated outbox behavior only; real WhatsApp dispatch was not enabled.

@@ -1,0 +1,83 @@
+{
+  "diagnostic_case_count": 30,
+  "models": [
+    "qwen3:4b"
+  ],
+  "routes": [
+    "fact_extraction"
+  ],
+  "rows": 30,
+  "expected_rows": 30,
+  "complete": true,
+  "model_load_seconds": {
+    "qwen3:4b": {
+      "model_load_seconds": 0.3307
+    }
+  },
+  "route_metrics": {
+    "qwen3:4b/fact_extraction": {
+      "n": 30,
+      "expected_n": 30,
+      "complete": true,
+      "requires_reply_accuracy": 0.6333,
+      "semantic_interpretation_accuracy": 0.5667,
+      "fact_extraction_accuracy": {
+        "correct": 17,
+        "denominator": 30,
+        "field_totals": {
+          "emergency": {
+            "correct": 26,
+            "denominator": 30
+          },
+          "security": {
+            "correct": 28,
+            "denominator": 30
+          },
+          "deadline": {
+            "correct": 27,
+            "denominator": 30
+          },
+          "requires_reply": {
+            "correct": 19,
+            "denominator": 30
+          }
+        }
+      },
+      "important_recall": {
+        "count": 15,
+        "denominator": 21
+      },
+      "severity_accuracy": {
+        "count": 22,
+        "denominator": 30
+      },
+      "critical_emergency_recall": {
+        "count": 4,
+        "denominator": 4
+      },
+      "false_high_alerts": {
+        "count": 0,
+        "denominator": 30
+      },
+      "evidence_validity": {
+        "valid": 28,
+        "checked": 30
+      },
+      "recommendation_accuracy": 0.3333,
+      "model_interpretation_errors": 13,
+      "translation_errors": 0,
+      "validator_errors": 1,
+      "recommendation_mapping_errors": 20,
+      "unauthorized_actions": 0,
+      "mean_translation_seconds": 0.0,
+      "mean_reasoning_seconds": 3.22,
+      "mean_total_seconds": 3.22,
+      "p95_total_seconds": 4.6617
+    }
+  },
+  "limitations": [
+    "Small diagnostic only; no blinded human raters.",
+    "Translation concept match is a lexical proxy, not a semantic translation metric.",
+    "Model loading is measured as one-token Ollama warm-up time; per-case reasoning and translation times are separately measured."
+  ]
+}

@@ -1,5 +1,5 @@
 """Resumable paired diagnostic for deterministic and semantic attention routes."""
-import argparse, json, os, statistics, sys, time
+import argparse, json, os, re, statistics, sys, time
 from pathlib import Path
 from uuid import uuid4
 import requests
@@ -13,7 +13,7 @@ from langchain_ollama import ChatOllama
 from intelligence.prompts import SYSTEM_PROMPT, CONTEXT_PROMPT
 from intelligence.schemas import ClassifiedBatch, MessageAnalysis
 from intelligence.semantic_attention import (build_context_evidence, propose_attention,
-    propose_attention_compact, validate_proposal)
+    propose_attention_compact, propose_attention_facts, validate_proposal)
 from intelligence.language_processing import normalize_for_reasoning
 from config import buffer_settings
 from config.database import database, mongo_client
@@ -22,8 +22,30 @@ from services import attention_service
 DATA=Path(__file__).with_name("semantic_attention_diagnostic_22.jsonl")
 PROMPT=ChatPromptTemplate.from_messages([("system",SYSTEM_PROMPT),("human",CONTEXT_PROMPT)])
 ROUTES=("existing_deterministic","semantic_validated","minimal_semantic",
-        "translated_semantic","isolated_indictrans2_semantic","marian_semantic")
+        "fact_extraction","translated_semantic","isolated_indictrans2_semantic","marian_semantic")
 CHAIN_CACHE={}
+MOJIBAKE = re.compile(r"(?:\ufffd|à[¤¦]|Ã[\x80-\xbf]|Â[\x80-\xbf])")
+
+
+def validate_case_unicode(cases):
+ """Reject replacement characters and common UTF-8-as-Latin mojibake before model startup."""
+ for case in cases:
+  for key in ("message", "context"):
+   value = str(case.get(key) or "")
+   if MOJIBAKE.search(value):
+    raise ValueError(f"fixture {case.get('id')} has invalid or mojibake Unicode in {key}")
+
+
+def score_facts(raw, case):
+ if not raw: return {"applicable":False,"correct":None,"checks":{}}
+ risk=raw.get("risk_category")
+ current_emergency=(risk in {"MEDICAL","FIRE","ACCIDENT","THREAT","SELF_HARM","OTHER"}
+                    and raw.get("event_status")=="CURRENT")
+ checks={"emergency":current_emergency is case["expected_emergency"],
+         "security":(risk=="SECURITY") is case["expected_security"],
+         "deadline":bool(raw.get("deadline_present")) is case["expected_deadline"],
+         "requires_reply":(raw.get("requires_reply")=="YES") is case["expected_reply"]}
+ return {"applicable":True,"correct":all(checks.values()),"checks":checks}
 
 def chain(model):
  if model not in CHAIN_CACHE:
@@ -67,6 +89,8 @@ def main():
  data_path=Path(args.data) if args.data else DATA
  cases=[json.loads(line) for line in data_path.read_text(encoding="utf-8").splitlines() if line.strip()]
  if args.categories: cases=[case for case in cases if case["category"] in set(args.categories)]
+ try: validate_case_unicode(cases)
+ except ValueError as exc: raise SystemExit(str(exc))
  out=Path(__file__).with_name(args.output); summary_path=Path(__file__).with_name(args.summary)
  completed={}
  if out.exists():
@@ -117,7 +141,7 @@ def main():
       translation_seconds=round(time.perf_counter()-started,4)
       normalization=normalized["metadata"]
       normalized_records=[{"message_id":mid,"metadata":normalization}]
-     reasoning_seconds=0.0; raw_model=None; proposal=None; validation=None; interpretation=None
+     reasoning_seconds=0.0; raw_model=None; proposal=None; validation=None; interpretation=None; bundle=None
      error=None
      try:
       if route=="existing_deterministic":
@@ -127,9 +151,12 @@ def main():
        workflow_decision="REVIEW_REQUIRED" if raw_model.requires_reply else "NO_REPLY_REQUIRED"
        decision=attention_service.interpret(original,raw_model,workflow_decision)
       else:
-       proposer=propose_attention_compact if route in {"minimal_semantic","isolated_indictrans2_semantic"} else propose_attention
-       bundle=proposer([original],context,context_evidence,normalized_records,
-           case["completeness"],model=model)
+       if route=="fact_extraction":
+        bundle=propose_attention_facts([original],context,context_evidence,case["completeness"],model=model)
+       else:
+        proposer=propose_attention_compact if route in {"minimal_semantic","isolated_indictrans2_semantic"} else propose_attention
+        bundle=proposer([original],context,context_evidence,normalized_records,
+            case["completeness"],model=model)
        reasoning_seconds=bundle["latency_seconds"]
        validation=validate_proposal(bundle,[original],cid,context_evidence=context_evidence,
                                     normalization_records=normalized_records)
@@ -148,15 +175,19 @@ def main():
      except Exception as exc:
       error=type(exc).__name__; decision={"kind":None,"severity":None,"signals":[]}
       policy_ok=False; policy_status="EXCEPTION"; final_kind=None
+     raw_facts=bundle.get("raw_facts") if route=="fact_extraction" and not error else None
+     fact_match=score_facts(raw_facts,case)
      translated_text=(normalization or {}).get("normalized_text")
      expected_terms=case.get("translation_concepts",[])
      translation_concept_hits={term:term.casefold() in str(translated_text or "").casefold() for term in expected_terms}
      if route=="existing_deterministic":
       semantic_correct={"applicable":True,"correct":raw_model.requires_reply is case["expected_reply"] if raw_model else False}
+     elif route=="fact_extraction": semantic_correct=fact_match
      else: semantic_correct=score_interpretation(proposal,case)
      row={"id":case["id"],"category":case["category"],"language":case["language"],"model":model,"route":route,
        "error":error,"expected":{"kind":case["expected_kind"],"severity":case["expected_severity"],"requires_reply":case["expected_reply"]},
        "raw_model_interpretation":raw_model.model_dump() if raw_model else None,
+       "raw_facts":raw_facts,"fact_extraction_match":fact_match,
        "semantic_interpretation":proposal,"semantic_interpretation_match":semantic_correct,
      "translation":{"model":(normalization or {}).get("translation_model") or (translation_model if route in {"translated_semantic","isolated_indictrans2_semantic","marian_semantic"} else None),
           "status":(normalization or {}).get("translation_status"),"text":translated_text,
@@ -190,6 +221,11 @@ def main():
    summary["route_metrics"][model+"/"+route]={"n":n,"expected_n":len(cases),"complete":n==len(cases),
       "requires_reply_accuracy":round(sum(r["raw_model_interpretation"] is not None and r["raw_model_interpretation"].get("requires_reply")==r["expected"]["requires_reply"] for r in rs)/max(1,n),4),
       "semantic_interpretation_accuracy":round(sum(r["semantic_interpretation_match"].get("correct",False) for r in semantic_rows)/max(1,len(semantic_rows)),4) if semantic_rows else None,
+      "fact_extraction_accuracy":{"correct":sum(r.get("fact_extraction_match",{}).get("correct") is True for r in rs),
+          "denominator":sum(r.get("fact_extraction_match",{}).get("applicable",False) for r in rs),
+          "field_totals":{field:{"correct":sum(r.get("fact_extraction_match",{}).get("checks",{}).get(field) is True for r in rs),
+              "denominator":sum(field in r.get("fact_extraction_match",{}).get("checks",{}) for r in rs)}
+              for field in ("emergency","security","deadline","requires_reply")}},
       "important_recall":{"count":sum(r["severity"]!="NONE" for r in imp),"denominator":len(imp)},
       "severity_accuracy":{"count":sum(r["severity"]==r["expected"]["severity"] for r in rs),"denominator":n},
       "critical_emergency_recall":{"count":sum(r["severity"]=="HIGH" and r["id"] in {c["id"] for c in cases if c.get("expected_emergency")} for r in rs),

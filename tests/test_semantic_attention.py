@@ -3,7 +3,7 @@ from bson import ObjectId
 from config.database import database
 from intelligence.schemas import MessageAnalysis
 from intelligence.semantic_attention import (CompactSemanticAttention, propose_attention_compact,
-                                             validate_proposal)
+                                             normalize_attention_facts, validate_proposal)
 from services import attention_service as attention
 
 
@@ -36,6 +36,34 @@ def _bundle(message, *, emergency="MEDICAL", quote=None, urgency="UNKNOWN", dead
         "context_evidence":[],"invalid_evidence":[],"uncertain_emergency_review":uncertain,
         "reason":"VERIFIED_ORIGINAL_EVIDENCE" if refs else "UNCERTAIN_EMERGENCY_REVIEW" if uncertain else "NO_VERIFIED_CURRENT_EVIDENCE"}
     return {"proposal":proposal,"validation":validation}
+
+
+def test_fact_extraction_adapter_assigns_authoritative_message_id():
+    message, _ = _message("Please submit the lab report by Friday.")
+    raw = {"intent":"REQUEST", "requested_action":"submit the lab report",
+        "deadline_present":True, "temporal_expression":"by Friday", "requires_action":True,
+        "requires_reply":"NO", "risk_category":"NONE", "event_status":"CURRENT",
+        "context_sufficiency":"SUFFICIENT", "supporting_text":["submit the lab report by Friday"]}
+    proposal = normalize_attention_facts(raw, [message])
+    assert proposal["deadlines"] == ["by Friday"]
+    assert proposal["requires_action"] is True
+    assert proposal["evidence"] == [{"source":"original", "message_id":str(message["_id"]),
+                                    "quote":"submit the lab report by Friday"}]
+
+
+def test_fact_extraction_only_adds_review_task_after_source_validation():
+    message, _ = _message("Please review the lab report before the meeting.")
+    proposal = normalize_attention_facts({"intent":"REQUEST", "requested_action":"review the lab report",
+        "deadline_present":False, "temporal_expression":None, "requires_action":True,
+        "requires_reply":"NO", "risk_category":"NONE", "event_status":"CURRENT",
+        "context_sufficiency":"SUFFICIENT", "supporting_text":["review the lab report"]}, [message])
+    refs = proposal["evidence"]
+    bundle = {"proposal":proposal,"validation":{"valid":True,"current_message_evidence":refs,
+        "semantic_support":{"deadline":True,"emergency":True,"security":True,"urgency":True},
+        "verified_translation_evidence":[]}}
+    decision = attention.interpret(message, _analysis(), "NO_REPLY_REQUIRED", bundle)
+    assert decision["kind"] == "TASK_REVIEW"
+    assert attention.validate_recommendation(message, decision)[0]
 
 
 def test_verified_semantic_evidence_can_create_review_without_keyword_hit(monkeypatch):

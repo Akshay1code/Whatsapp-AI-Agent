@@ -119,6 +119,13 @@ def interpret(message, analysis, workflow_decision=None, semantic_attention=None
             severity, kind, confidence = "MEDIUM", "REMINDER_SUGGESTION", 0.0
             matched.append("validated_semantic_deadline_review")
             semantic_used = True
+        elif (semantic.get("requires_action") and semantic.get("requested_action")
+              and semantic.get("owner_relevance") != "NO"
+              and semantic.get("context_sufficiency") not in {"INSUFFICIENT", "UNKNOWN"}
+              and kind in {None, "APPROVAL_REVIEW"}):
+            severity, kind, confidence = "MEDIUM", "TASK_REVIEW", 0.0
+            matched.append("validated_semantic_action_review")
+            semantic_used = True
         elif (semantic.get("owner_relevance") != "NO" and semantic.get("urgency") == "HIGH"
               and kind in {None, "APPROVAL_REVIEW"}):
             severity, kind, confidence = "MEDIUM", "URGENT_REVIEW", 0.0
@@ -231,7 +238,9 @@ def validate_recommendation(message, decision):
                               bool(semantic_validation.get("semantic_support", {}).get("urgency"))),
             "REMINDER_SUGGESTION": (deadline_supported and
                                     bool(semantic_validation.get("semantic_support", {}).get("deadline"))),
-            "TASK_REVIEW": semantic.get("importance") == "HIGH",
+            "TASK_REVIEW": (semantic.get("importance") == "HIGH" or
+                            (bool(semantic.get("requires_action")) and
+                             bool(semantic.get("requested_action")))),
             "APPROVAL_REVIEW": bool(semantic.get("requires_reply") and
                                      (semantic.get("explicit_requests") or semantic.get("implicit_requests")
                                       or semantic.get("intent") in {"QUESTION", "REQUEST"}) and
