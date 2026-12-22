@@ -47,13 +47,14 @@ def finish_job(job_id, status, error=None):
 
 def save_analysis(message_id, conversation_id, analysis, source_message_ids=None,
                   model_name=None, review_reason=None, decision=None, reason=None, incoming_ids=None,
-                  semantic_attention=None):
+                  semantic_attention=None, batch_id=None, approval_status=None):
     message_analysis_collection.update_one(
         {"message_id": message_id},
         {"$setOnInsert": {"message_id": message_id, "conversation_id": conversation_id,
                    "analysis": analysis.model_dump(), "incoming_ids": incoming_ids or [message_id],
                    "source_message_ids": source_message_ids or [],
                    "model_name": model_name, "decision": decision, "decision_reason": reason,
+                   "batch_id": batch_id, "approval_status": approval_status,
                    **({"semantic_attention": semantic_attention} if semantic_attention else {}),
                    **({"review_reason": review_reason} if review_reason else {}),
                    "analysis_timestamp": datetime.now(timezone.utc),

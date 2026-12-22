@@ -1,5 +1,41 @@
 import app
 
+
+def test_owner_source_view_includes_context_timing_and_attention_evidence(monkeypatch):
+    from bson import ObjectId
+    from datetime import datetime, timezone
+    monkeypatch.setenv("USER_API_TOKEN", "synthetic-owner")
+    db = app.database
+    cid = ObjectId()
+    now = datetime.now(timezone.utc)
+    context_id = db.messages.insert_one({"conversation_id":cid,"sender_name":"Synthetic contact",
+        "content":"The report is due Friday.","message_type":"TEXT","received_at":now}).inserted_id
+    current_id = db.messages.insert_one({"conversation_id":cid,"sender_name":"Synthetic contact",
+        "content":"Thanks, noted.","message_type":"TEXT","received_at":now}).inserted_id
+    foreign_id = db.messages.insert_one({"conversation_id":ObjectId(),"sender_name":"Other",
+        "content":"Must not appear.","message_type":"TEXT","received_at":now}).inserted_id
+    batch_id = "synthetic-review-batch"
+    db.analysis_batches.insert_one({"batch_id":batch_id,"metrics":{"queue_wait_seconds":0.4,
+        "llm_inference_seconds":1.2,"total_processing_seconds":1.8,"context":{"tokens":42}}})
+    db.message_analysis.insert_one({"message_id":current_id,"incoming_ids":[current_id],
+        "conversation_id":cid,"batch_id":batch_id,"source_message_ids":[str(context_id),str(foreign_id)],
+        "analysis":{"intent":"ACK","priority":"LOW","requires_reply":False},
+        "decision":"NO_REPLY_REQUIRED","decision_reason":"No reply required",
+        "approval_status":"NOT_REQUIRED"})
+    db.attention_items.insert_one({"source_message_ids":[str(current_id)],"kind":"REMINDER_SUGGESTION",
+        "severity":"MEDIUM","status":"OPEN","recommendation":"Review the stated deadline.",
+        "policy_status":"SOURCE_LINKED_REVIEW_ONLY","deterministic_signals":["explicit_deadline_language"],
+        "uncertainty_indicators":["notification_history_incomplete"]})
+    response = app.app.test_client().get("/api/messages/" + str(current_id),
+        headers={"Authorization":"Bearer synthetic-owner"})
+    assert response.status_code == 200
+    result = response.get_json()
+    assert result["message"]["content"] == "Thanks, noted."
+    assert [source["content"] for source in result["context_sources"]] == ["The report is due Friday."]
+    assert result["batch_metrics"]["llm_inference_seconds"] == 1.2
+    assert result["analysis"]["approval_status"] == "NOT_REQUIRED"
+    assert result["attention_item"]["policy_status"] == "SOURCE_LINKED_REVIEW_ONLY"
+
 def test_desk(monkeypatch):
     monkeypatch.setenv("USER_API_TOKEN","synthetic-owner")
     monkeypatch.setenv("DEVICE_TOKEN","synthetic-device")

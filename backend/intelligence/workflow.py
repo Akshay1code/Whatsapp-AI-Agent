@@ -206,6 +206,7 @@ def persist_node(state):
                       PRODUCTION_MODEL, decision=state.get("decision"), reason=state.get("decision_reason"),
                       incoming_ids=[m["_id"] for m in state.get("batch_messages", [])] or [state["message_id"]],
                       semantic_attention=state.get("semantic_attention"),
+                      batch_id=state.get("batch_id"), approval_status=state.get("approval_status"),
                       review_reason=state.get("decision_reason") if review else None)
         if ENABLE_STAGE2_ATTENTION:
             from services.attention_service import record

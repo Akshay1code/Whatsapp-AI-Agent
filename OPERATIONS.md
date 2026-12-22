@@ -1,5 +1,106 @@
 # WhatsApp AI Agent local test guide
 
+## Start for controlled owner testing (Windows PowerShell)
+
+Use five separate PowerShell windows from the repository root. Keep every listener on `127.0.0.1`; do not expose Flask, Vite, MongoDB, Ollama, or the translator through a public tunnel for this test. Use an isolated local MongoDB database and vector path so existing owner data is not mixed with test records.
+
+### 1. MongoDB
+
+If MongoDB is installed as a Windows service, start it in the first window:
+
+```powershell
+Get-Service MongoDB
+Start-Service MongoDB
+Test-NetConnection 127.0.0.1 -Port 27017
+```
+
+`Start-Service` may require an elevated PowerShell window. If MongoDB is already running, leave it running.
+
+### 2. Ollama and the configured models
+
+In the second window, start the local Ollama server if it is not already running:
+
+```powershell
+ollama serve
+```
+
+In another PowerShell window, verify the model inventory and pull only a missing configured model:
+
+```powershell
+ollama list
+ollama pull qwen3:4b
+ollama pull qwen2.5:3b
+```
+
+`qwen3:4b` is the configured production message-analysis model. The default assistant profile is `development`, which uses `qwen2.5:3b`. Pulling a model already present is unnecessary.
+
+### 3. Backend and local settings
+
+Create a local-only config from the blank example and generate missing owner/device tokens without printing them:
+
+```powershell
+if (!(Test-Path .\backend\.env)) { Copy-Item .\backend\.env.example .\backend\.env }
+& .\backend\venv\Scripts\python.exe .\backend\setup_owner.py
+```
+
+Keep these variables in `backend/.env`; do not paste their secret values into a terminal transcript or commit them. Set the following local values there when isolating the owner-test data:
+
+```text
+MONGODB_URI
+MONGODB_DATABASE
+VECTOR_DATABASE_PATH
+BIND_HOST=127.0.0.1
+OLLAMA_HOST=http://127.0.0.1:11434
+PRODUCTION_MODEL=qwen3:4b
+DEVELOPMENT_MODEL=qwen2.5:3b
+ASSISTANT_MODEL_PROFILE=development
+ENABLE_STAGE2_ATTENTION=true
+ENABLE_SEMANTIC_ATTENTION=false
+ENABLE_OWNER_CONTEXT=false
+ENABLE_MULTILINGUAL_NORMALIZATION=false
+ENABLE_ISOLATED_INDIC_TRANS2=false
+USER_API_TOKEN=<generated locally>
+DEVICE_TOKEN=<generated locally>
+```
+
+Keep `MONGODB_DATABASE` and `VECTOR_DATABASE_PATH` dedicated to owner testing. The deterministic attention baseline is opt-in with `ENABLE_STAGE2_ATTENTION=true`; semantic recommendation and translation remain off. `USER_API_TOKEN` and `DEVICE_TOKEN` must be distinct. `WEBHOOK_TOKEN` is only a legacy fallback when `DEVICE_TOKEN` is empty. Do not configure real dispatch; this project only supports simulated dispatch.
+
+Start Flask in the third window:
+
+```powershell
+& .\backend\venv\Scripts\python.exe .\backend\app.py
+Invoke-RestMethod http://127.0.0.1:5000/health
+```
+
+The app reads additional optional controls from `backend/.env`: `ENABLE_QUERY_REWRITE`, `BUFFER_DEBOUNCE_SECONDS`, `BUFFER_MAX_WAIT_SECONDS`, `BUFFER_MAX_MESSAGES`, `LLM_MAX_CONCURRENCY`, and the context token budget variables. Keep tracing variables false. Do not set the experimental flags to true during baseline owner evaluation.
+
+### 4. React dashboard
+
+In the fourth window:
+
+```powershell
+Set-Location .\frontend
+npm ci
+npm run dev
+```
+
+Open `http://127.0.0.1:5176` and authenticate with the locally generated owner token. Vite proxies `/api` to `http://127.0.0.1:5000`; `VITE_API_BASE_URL` is optional and should remain loopback-only.
+
+### 5. Optional IndicTrans2 service
+
+Translation is experimental and stays disabled unless explicitly enabled. In the fifth window:
+
+```powershell
+$env:HF_HOME = Join-Path $env:USERPROFILE ".cache\huggingface"
+$env:INDICTRANS_SERVICE_HOST = "127.0.0.1"
+$env:INDICTRANS_SERVICE_PORT = "5001"
+& .\translation_service\.venv\Scripts\python.exe .\translation_service\service.py
+```
+
+This uses the existing pinned local snapshot and does not download weights. Set `ENABLE_ISOLATED_INDIC_TRANS2=true` only for a separate experimental run; optional client controls are `INDICTRANS_SERVICE_URL`, `INDICTRANS_SERVICE_TIMEOUT_SECONDS`, and `INDICTRANS_SERVICE_MAX_CONCURRENCY`. A missing local model snapshot or stopped service must leave the original message intact and produce an uncertainty-aware fallback.
+
+The dashboard can inspect original messages, their recorded interpretation and workflow decision, retrieved context source messages, attention rationale/evidence/uncertainty, and batch latency. There is no recommendation feedback endpoint today; memory correction is separate and does not train a model. Keep owner observations and all message data in the local database. Never add real conversation text, contacts, or credentials to evaluation artifacts or Git.
+
 ## Setup
 
 Use Python 3.11 and one local backend process. Run PowerShell in the project root. Keep the existing virtual environment if present. On a fresh machine, create it with `py -3.11 -m venv backend\venv`. Install MongoDB, Ollama and the existing Qwen3 model locally. The multilingual embedding model downloads on first use if uncached. The live pipeline test requires a cached copy.

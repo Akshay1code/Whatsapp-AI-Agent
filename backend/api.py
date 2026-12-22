@@ -558,9 +558,31 @@ def mark_read(key):
 
 @api.get("/api/messages/<mid>")
 def source(mid):
-    item = required(db.messages.find_one({"_id":oid(mid)}, {"notification_id":0,"recipient_reference":0}))
+    message_id = oid(mid)
+    item = required(db.messages.find_one({"_id":message_id}, {"notification_id":0,"recipient_reference":0}))
     record = db.message_analysis.find_one({"$or":[{"message_id":item["_id"]},{"incoming_ids":item["_id"]}]})
-    return jsonify(success=True, message=item, analysis=record)
+    context_sources = []
+    batch_metrics = None
+    if record:
+        source_ids = [ObjectId(str(value)) for value in record.get("source_message_ids", [])
+                      if ObjectId.is_valid(str(value)) and str(value) != str(message_id)]
+        if source_ids:
+            context_sources = list(db.messages.find(
+                {"_id":{"$in":source_ids},"conversation_id":item["conversation_id"]},
+                {"sender_name":1,"content":1,"received_at":1,"direction":1,"source":1,
+                 "message_type":1}).sort("received_at", 1).limit(30))
+        batch_id = record.get("batch_id")
+        if batch_id:
+            batch = db.analysis_batches.find_one({"batch_id":batch_id}, {"metrics":1}) or {}
+            batch_metrics = batch.get("metrics")
+    attention_item = db.attention_items.find_one(
+        {"source_message_ids":str(message_id)},
+        {"kind":1,"severity":1,"status":1,"recommendation":1,"policy_status":1,
+         "deterministic_signals":1,"uncertainty":1,"uncertainty_indicators":1,
+         "semantic_interpretation":1,"semantic_validation":1,"source_message_ids":1,
+         "context_completeness":1,"created_at":1,"updated_at":1})
+    return jsonify(success=True, message=item, analysis=record, context_sources=context_sources,
+                   batch_metrics=batch_metrics, attention_item=attention_item)
 
 
 @api.get("/api/reply-drafts/history")

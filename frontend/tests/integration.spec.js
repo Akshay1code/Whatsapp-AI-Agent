@@ -78,7 +78,7 @@ test("local owner journey", async ({ page }) => {
   await expect(page.getByText("Import complete")).toBeVisible();
   await go("Analytics");
   await page.locator("select").first().selectOption("All time");
-  await expect(page.locator(".metrics div").first()).toContainText("3");
+  await expect(page.locator(".metrics div").first()).toContainText("4");
   await go("Conversations");
   await page.getByRole("button", { name: /Jo ·/ }).click();
   await expect(page.getByText("Hello", { exact: true })).toBeVisible();
@@ -133,6 +133,19 @@ test("local owner journey", async ({ page }) => {
   await expect(page.getByText(/CANCELLED/)).toBeVisible();
   await go("Alerts");
   await expect(page.getByText("EMERGENCY REVIEW", { exact: false })).toBeVisible();
+  await page.getByRole("link", { name: /Source/ }).first().click();
+  await expect(page.getByRole("heading", { name: "Original message" })).toBeVisible();
+  await expect(page.getByText("Which day?", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Intent: QUESTION/)).toBeVisible();
+  await expect(page.getByText(/Held for owner review/)).toBeVisible();
+  await page.locator("summary", { hasText: "Retrieved conversation context" }).click();
+  await expect(page.getByText(/Synthetic context: the group discussed Saturday/)).toBeVisible();
+  await page.locator("summary", { hasText: "Processing latency" }).click();
+  await expect(page.getByText(/Model inference: 0.80 s/)).toBeVisible();
+  await page.locator("summary", { hasText: "Attention recommendation" }).click();
+  await expect(page.getByText(/Policy validation: SOURCE_LINKED_REVIEW_ONLY/)).toBeVisible();
+  await expect(page.getByText(/credible_emergency_language/)).toBeVisible();
+  await go("Alerts");
   await page.getByRole("button", { name: "RESOLVED" }).first().click();
   await expect(page.getByText("Review this potentially urgent message now.")).toHaveCount(0);
   await button("REVIEWED").click();
