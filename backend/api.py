@@ -87,7 +87,10 @@ def authenticated():
         return False
     if not device and user and "Authorization" not in request.headers:
         if request.path == "/api/session" and request.method == "POST":
-            return False
+            # Login is the one unauthenticated session operation. The POST
+            # handler creates the short-lived desk cookie after the token is
+            # validated by the frontend's login flow.
+            return True
         with session_lock:
             expires, owner = sessions.get(request.cookies.get("desk"), (0, None))
         return (request.headers.get("X-Agent-Desk") == "1" and
@@ -201,7 +204,10 @@ def dashboard():
     attention_open = db.attention_items.count_documents({"status": "OPEN"}) if ENABLE_STAGE2_ATTENTION else 0
     return jsonify(success=True, attention_enabled=ENABLE_STAGE2_ATTENTION,
                    attention=attention, attention_open=attention_open,
-                   security=db.alerts.count_documents({"read":False,"severity":{"$ne":"INFO"}}), unanswered=unanswered, today=db.messages.count_documents({"received_at":{"$gte":today},"direction":{"$ne":"outgoing"}}),
+                   security=db.alerts.count_documents({"category":"SECURITY","status":{"$in":["OPEN","ACKNOWLEDGED"]}}),
+                   security_active=db.alerts.count_documents({"category":"SECURITY","status":"OPEN","severity":"HIGH"}),
+                   alert_categories=list(db.alerts.aggregate([{"$match":{"status":"OPEN"}},{"$group":{"_id":"$category","count":{"$sum":1}}}])),
+                   unanswered=unanswered, today=db.messages.count_documents({"received_at":{"$gte":today},"direction":{"$ne":"outgoing"}}),
                    replies=db.reply_drafts.count_documents({"delivery_status":"SIMULATED"}),
                    important=db.message_analysis.count_documents({"analysis.priority":"HIGH"}),
                    pending_jobs=db.analysis_jobs.count_documents({"status":"pending"})+db.analysis_batches.count_documents({"status":"PENDING"}),
@@ -458,7 +464,8 @@ def pending():
     auto.sweep()
     return page(auto.drafts, {"delivery_status": "QUEUED"},
                 {"notification_id": 1, "recipient_reference": 1, "dispatch_id": 1, "expires_at": 1,
-                 "notification_title": 1, "notification_text": 1, "simulation": 1})
+                 "notification_title": 1, "notification_text": 1, "device_notification": 1,
+                 "simulation": 1})
 
 
 @api.post("/api/device/<key>/claim")
@@ -469,6 +476,7 @@ def execution(key):
     if job["delivery_status"] == "CLAIMED":
         result.update(claim_id=job["claim_id"], approved_reply=job["approved_reply"],
                       notification_title=job.get("notification_title"), notification_text=job.get("notification_text"),
+                      device_notification=job.get("device_notification", {}),
                       lease_until=job["lease_until"])
     return jsonify(success=True, **result)
 
@@ -571,6 +579,12 @@ def mark_read(key):
         raise BadRequest()
     required(db.alerts.find_one_and_update({"_id": oid(key)}, {"$set": {"read": request.json["read"],"status":status}}))
     return jsonify(success=True)
+
+@api.post("/api/alerts/acknowledge-all")
+def acknowledge_all_alerts():
+    result = db.alerts.update_many({"status":{"$in":["OPEN","ACKNOWLEDGED"]}},
+                                   {"$set":{"status":"ACKNOWLEDGED","read":True,"acknowledged_at":auto.now()}})
+    return jsonify(success=True, acknowledged=result.modified_count)
 
 @api.get("/api/messages/<mid>")
 def source(mid):

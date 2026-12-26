@@ -1,4 +1,5 @@
-import { useLoad, Load, Rows, Sources, useDesk } from "./shared";
+import { Load, Rows, Sources } from "./shared";
+import { useLoad, useDesk } from "./deskState";
 import profiles from "./api/profiles";
 import memories from "./api/memories";
 export default function Contact({ id }) {

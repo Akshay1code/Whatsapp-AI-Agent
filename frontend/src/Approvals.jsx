@@ -1,6 +1,8 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import drafts from "./api/drafts";
-import { useDesk, Paged, stamp, Sources } from "./shared";
+import { Paged, Sources } from "./shared";
+import { useDesk, stamp } from "./deskState";
 import Source from "./Source";
 function Draft({ m, refresh }) {
   const { act, busy } = useDesk(),
@@ -11,9 +13,9 @@ function Draft({ m, refresh }) {
     if (
       await act(
         () => drafts.patch(data, "/" + m._id + (edit ? "/text" : "")),
-        approved ? "Authorized for simulation only" : "Updated",
+        approved ? "Queued for WhatsApp. Track progress in Dispatches." : "Updated",
         approved
-          ? "Authorize this exact version for simulated dispatch?"
+          ? "Send this exact reply to WhatsApp through MacroDroid?"
           : null,
       )
     )
@@ -22,6 +24,7 @@ function Draft({ m, refresh }) {
   return (
     <>
       <Source mid={m.message_id} />
+      <Link className="underline" to={"/settings?id=" + m.conversation_id}>Contact settings</Link>
       <Sources ids={m.source_message_ids} />
       <b>
         {m.approval_status} · v{m.version} · {m.category || "Risk unavailable"}
@@ -54,10 +57,11 @@ function Draft({ m, refresh }) {
                     approval_status: "APPROVED",
                     approved_reply: text,
                     version: m.version,
+                    delivery_mode: "WHATSAPP",
                   })
                 }
               >
-                Approve
+                Approve & send to WhatsApp
               </button>
             )}
             <button
@@ -81,6 +85,8 @@ export default function Approvals() {
   return (
     <section className="panel card">
       <h2>Reply approvals</h2>
+      <p>Approve a reply to queue it for WhatsApp. Your connected MacroDroid sender completes delivery.</p>
+      <Link className="underline" to="/dispatches">Track WhatsApp delivery</Link>
       <select value={status} onChange={(e) => set(e.target.value)}>
         {["PENDING_APPROVAL", "APPROVED", "REJECTED", "EXPIRED"].map((k) => (
           <option key={k}>{k}</option>
@@ -92,6 +98,7 @@ export default function Approvals() {
         path="/history"
         params={{ status }}
         version={version}
+        poll={5000}
       >
         {(m) => <Draft m={m} refresh={refresh} />}
       </Paged>

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import alerts from "./api/alerts";
 import attention from "./api/attention";
-import { Paged, stamp, useDesk, Sources } from "./shared";
+import { Paged, Sources } from "./shared";
+import { stamp, useDesk } from "./deskState";
 export default function Alerts() {
   const { act } = useDesk(),
     [v, set] = useState(0);
@@ -39,6 +40,7 @@ export default function Alerts() {
     </section>
     <section className="card panel">
       <h2>Alerts & reminders</h2>
+      <button onClick={async () => { if (await act(() => alerts.post({}, "/acknowledge-all"), "Historical alerts acknowledged", "Acknowledge all open alerts?")) set(v + 1); }}>Acknowledge all historical alerts</button>
       <Paged service={alerts} version={v}>
         {(m) => (
           <>
@@ -46,7 +48,7 @@ export default function Alerts() {
             <small>
               {stamp(m.created_at)} ·{" "}
               {m.status || (m.read ? "Reviewed" : "Open")} ·{" "}
-              {m.severity || "Severity unspecified"}
+              {m.category || "Uncategorized"} Â· {m.severity || "Severity unspecified"} Â· {m.occurrences || 1} occurrence(s)
             </small>
             <Sources ids={m.source_message_ids} />
             <div className="actions">

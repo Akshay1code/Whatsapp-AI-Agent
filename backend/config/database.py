@@ -29,6 +29,7 @@ tasks_collection = database["tasks"]
 owner_profiles_collection = database["owner_profiles"]
 attention_items_collection = database["attention_items"]
 language_normalizations_collection = database["language_normalizations"]
+notification_dedup_collection = database["notification_dedup"]
 
 
 def create_indexes():
@@ -38,14 +39,16 @@ def create_indexes():
         unique=True,
         name="unique_conversation_identity",
     )
+    notification_dedup_collection.create_index("dedup_key", unique=True, name="unique_notification_dedup_key")
     messages_collection.create_index(
         [("conversation_id", 1), ("received_at", -1)],
         name="conversation_messages_by_time",
     )
     messages_collection.create_index("import_fingerprint", unique=True, sparse=True)
-    messages_collection.create_index("notification_id", unique=True,
-                                     partialFilterExpression={"notification_id": {"$type": "string"}})
+    messages_collection.create_index("capture_id", unique=True,
+                                     partialFilterExpression={"capture_id": {"$type": "string"}})
     message_analysis_collection.create_index("incoming_ids")
+    messages_collection.create_index([("record_kind", 1), ("_id", -1)])
     messages_collection.create_index("pending_buffer", sparse=True)
     analysis_batches_collection.create_index("message_ids")
     messages_collection.create_index("event_id", unique=True, sparse=True)
@@ -53,6 +56,11 @@ def create_indexes():
     analysis_jobs_collection.create_index(
         [("status", 1), ("created_at", 1)], name="analysis_jobs_pending"
     )
+    # enqueue_analysis is intentionally an upsert keyed by message_id.  Keep
+    # the key unique so concurrent webhook/worker recovery cannot create two
+    # analysis jobs for one persisted message.
+    analysis_jobs_collection.create_index("message_id", unique=True,
+                                          name="unique_analysis_job_message")
     vector_jobs_collection.create_index("message_id", unique=True)
     vector_jobs_collection.create_index([("status", 1), ("created_at", 1)])
     reply_drafts_collection.create_index("message_id", unique=True)

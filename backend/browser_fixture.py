@@ -5,7 +5,7 @@ from uuid import uuid4
 name = "browser_" + uuid4().hex
 os.environ.update(MONGODB_DATABASE=name, MONGODB_URI="mongodb://127.0.0.1:27017",
                   VECTOR_DATABASE_PATH=tempfile.mkdtemp(), USER_API_TOKEN=os.environ["TEST_OWNER"],
-                  DEVICE_TOKEN=uuid4().hex, HF_HUB_OFFLINE="1")
+                  DEVICE_TOKEN=os.environ.get("TEST_DEVICE", uuid4().hex), HF_HUB_OFFLINE="1")
 from app import app, database, create_indexes
 import app as module
 assert database.name == name

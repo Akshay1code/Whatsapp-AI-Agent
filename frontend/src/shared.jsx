@@ -1,57 +1,10 @@
-import { useEffect, useState, createContext, useContext } from "react";
+import { useEffect, useState } from "react";
+import { useLoad } from "./deskState";
 import { Link } from "react-router-dom";
-export const Desk = createContext(null);
-export const useDesk = () => useContext(Desk);
-export const stamp = (t) =>
-  t
-    ? new Date(t).toLocaleString("en-IN", {
-        timeZone: "Asia/Kolkata",
-        dateStyle: "medium",
-        timeStyle: "short",
-      })
-    : "—";
-export function useLoad(load, deps = [], poll = 0) {
-  const [result, set] = useState({}),
-    [key, reload] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer,
-      busy = false;
-    async function run() {
-      if (busy || controller.signal.aborted) return;
-      clearTimeout(timer);
-      busy = true;
-      try {
-        const data = await load(controller.signal);
-        if (!controller.signal.aborted) set({ data });
-      } catch (error) {
-        if (!controller.signal.aborted) set({ error: error.message });
-      } finally {
-        busy = false;
-        if (poll && !controller.signal.aborted)
-          timer = setTimeout(() => {
-            if (!document.hidden) run();
-          }, poll);
-      }
-    }
-    function resume() {
-      if (!document.hidden) run();
-    }
-    set({});
-    run();
-    if (poll) document.addEventListener("visibilitychange", resume);
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-      document.removeEventListener("visibilitychange", resume);
-    };
-  }, [...deps, key]);
-  return { ...result, refresh: () => reload((n) => n + 1) };
-}
 export function Load({ state, children }) {
   return state.error ? (
-    <div className="inset" role="alert">
-      {state.error}
+    <div className="load-error" role="alert">
+      <span>{state.error}</span>
       <button onClick={state.refresh}>Retry</button>
     </div>
   ) : state.data ? (
@@ -80,7 +33,7 @@ export function Sources({ ids }) {
     </Link>
   ));
 }
-export function Picker({ onPick }) {
+export function Picker({ onPick, poll = 0 }) {
   const [q, set] = useState(""),
     [search, find] = useState("");
   useEffect(() => {
@@ -94,7 +47,7 @@ export function Picker({ onPick }) {
         value={q}
         onChange={(e) => set(e.target.value)}
       />
-      <Paged service={conversations} params={{ q: search }}>
+      <Paged service={conversations} params={{ q: search }} poll={poll}>
         {(m) => (
           <button onClick={() => onPick(m)}>
             {m.display_name || m.conversation_name} · {m.conversation_type} ·{" "}
@@ -112,13 +65,15 @@ export function Paged({
   params = {},
   children,
   version = 0,
+  poll = 0,
 }) {
   const [stack, page] = useState([]);
   const key = JSON.stringify([params, path]);
   useEffect(() => page([]), [key]);
   const state = useLoad(
     (s) => service.get(path, { ...params, before: stack.at(-1), limit: 15 }, s),
-    [stack, key, version],
+    [stack, key, version, poll],
+    stack.length ? 0 : poll,
   );
   return (
     <Load state={state}>
@@ -126,6 +81,9 @@ export function Paged({
         <>
           <Rows items={d.items}>{children}</Rows>
           <div className="actions">
+            {poll > 0 && stack.length > 1 && (
+              <button onClick={() => page([])}>Latest</button>
+            )}
             {!!stack.length && (
               <button onClick={() => page(stack.slice(0, -1))}>Previous</button>
             )}

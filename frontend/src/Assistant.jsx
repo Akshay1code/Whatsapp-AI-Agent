@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import api from "./api/assistant";
-import { useDesk, Load, useLoad, Rows, stamp, Sources } from "./shared";
+import { Load, Rows, Sources } from "./shared";
+import { useDesk, useLoad, stamp } from "./deskState";
 export default function Assistant() {
   const location = useLocation();
   const navigate = useNavigate();

@@ -20,6 +20,7 @@ from repositories.buffer_repository import queue_stats
 from repositories.batch_repository import batch_stats
 from config.database import analysis_batches_collection
 from datetime import datetime, timezone, timedelta
+from uuid import uuid4
 from repositories.assistant_repository import delete_session, list_sessions
 
 from api import install, opaque, oid, required, string
@@ -45,8 +46,14 @@ install(app)
 
 @app.after_request
 def notification_status(response):
-    if request.path.rstrip("/") == "/api/notification":
-        print(f"MacroDroid {request.method} /api/notification -> {response.status_code}", flush=True)
+    path = request.path.rstrip("/")
+    label = "/api/notification" if path == "/api/notification" else None
+    if path == "/api/device/pending":
+        label = "/api/device/pending"
+    elif path.startswith("/api/device/") and path.rsplit("/", 1)[-1] in {"claim", "report"}:
+        label = "/api/device/<dispatch>/" + path.rsplit("/", 1)[-1]
+    if label:
+        print(f"MacroDroid {request.method} {label} -> {response.status_code}", flush=True)
     return response
 
 
@@ -54,34 +61,107 @@ def notification_status(response):
 def notification():
 
     msg = request.get_json(silent=True) or {}
+    # Establish one server-side timestamp immediately on receipt.  Never use
+    # a client/device timestamp for dedupe ordering.
+    received_at = datetime.now(timezone.utc)
 
     string(msg.get("sender"))
     string(msg.get("message"), 16000)
-    reference = opaque(msg["recipient_reference"]) if "recipient_reference" in msg else None
+    # Android's numeric notification id is only slot-local and is not unique.
+    # Keep the raw device metadata separate from the backend capture identity.
+    device_fields = ("android_notification_id", "notification_timestamp",
+                     "package_name", "notification_tag", "notification_key")
+    for field in device_fields:
+        if field in msg:
+            opaque(msg[field])
+    supplied_device_fields = [field for field in device_fields if field in msg]
+    if supplied_device_fields and len(supplied_device_fields) != len(device_fields):
+        raise BadRequest()
+    package_name = msg.get("package_name")
+    if package_name is not None and package_name not in ("com.whatsapp", "com.whatsapp.w4b"):
+        raise BadRequest()
+    notification_tag = msg.get("notification_tag")
+    notification_key = msg.get("notification_key")
+    if notification_tag == "" or notification_key == "":
+        raise BadRequest()
+    if "notification_timestamp" in msg and not str(msg["notification_timestamp"]).isdigit():
+        raise BadRequest()
+    namespace = opaque(os.getenv("WHATSAPP_ACCOUNT_NAMESPACE", "default"))
+    reference = opaque(msg["recipient_reference"]) if "recipient_reference" in msg else (
+        f"wa:{namespace}:{package_name}:{notification_tag}" if notification_tag else None)
     notification_id = opaque(msg["notification_id"]) if "notification_id" in msg else None
+    # Legacy clients may use their stable notification_id as the event key.
+    # The Android numeric android_notification_id is deliberately excluded.
     event_id = opaque(msg["event_id"]) if "event_id" in msg else notification_id
-    if (database.messages.count_documents({"pending_buffer": True}, limit=5000) >= 5000
-            or database.analysis_batches.count_documents({"status": "PENDING"}, limit=5000) >= 5000
-            or database.memory_jobs.count_documents({"status": "pending"}, limit=5000) >= 5000
-            or database.vector_jobs.count_documents({"status": "pending"}, limit=10000) >= 10000):
-        return jsonify(success=False, error="Queue full"), 429
     try:
-        parsed_notification = notification_parser(msg)
+        from preprocessing.notification_parser import filter_notification
+        filtered = filter_notification(msg)
+        if filtered["ignored"]:
+            print(f"MacroDroid notification ignored reason={filtered['reason']}", flush=True)
+            return jsonify(success=True, ignored=True, reason=filtered["reason"])
+        parsed_notification = notification_parser(msg, received_at=received_at)
+        parsed_notification["device_notification"] = {
+            key: msg.get(key) for key in device_fields if key in msg
+        }
+        parsed_notification["notification_slot"] = ":".join(
+            str(value) for value in (namespace, package_name or "", notification_tag or "", notification_key or ""))
+        parsed_notification["capture_id"] = uuid4().hex
         parsed_notification["notification_title"] = msg["sender"]
         parsed_notification["notification_text"] = msg["message"]
+        if parsed_notification.get("sender_type") == "UNRESOLVED":
+            parsed_notification["unresolved_identity"] = True
+            parsed_notification["sender_name"] = parsed_notification.get("sender_name") or "Unresolved WhatsApp notification"
+            parsed_notification["sender_type"] = "UNRESOLVED"
         conversation_name = parsed_notification.get("group_name", parsed_notification["sender_name"])
         display = conversation_name
-        if reference:
-            conversation_name = "ref:" + reference
-        else:
-            # Without a stable identifier do not join two senders by display name.
-            from uuid import uuid4
-            conversation_name = "unbound:" + (event_id or uuid4().hex)
-        conversation_id = get_or_create_conversation(
+        from repositories.conversation_repository import resolve_notification_conversation
+        conversation_id = resolve_notification_conversation(
             parsed_notification["sender_type"],
-            conversation_name,
+            display,
             parsed_notification["received_at"],
+            reference=reference, event_id=event_id,
         )
+        # WhatsApp may echo a reply sent by the agent as a notification titled
+        # "You". Store it as conversation history only when the device supplied
+        # a stable recipient identity; never feed it back into analysis.
+        if parsed_notification.get("sender_name", "").strip().casefold() == "you":
+            if not reference:
+                return jsonify(success=True, ignored=True, reason="outgoing_identity_unbound")
+            parsed_notification["direction"] = "outgoing"
+            parsed_notification["capture_provenance"] = {
+                "source": "android_notification_outgoing_echo",
+                "completeness": "INCOMPLETE",
+                "reason": "Device identified this notification as an outgoing self-message.",
+            }
+            parsed_notification.update(recipient_reference=reference, notification_id=notification_id)
+            mid = insert_message(conversation_id, parsed_notification, event_id=event_id)
+            return jsonify(success=True, message_id=str(mid), conversation_id=str(conversation_id),
+                           outgoing=True)
+        from repositories.notification_dedup_repository import reserve, attach_message
+        if event_id:
+            prior = database.messages.find_one({"event_id": event_id}, {"_id": 1})
+            if prior:
+                print(f"MacroDroid duplicate event suppressed event={event_id}", flush=True)
+                return jsonify(success=True, message_id=str(prior["_id"]),
+                               conversation_id=str(conversation_id))
+        duplicate, prior_id, dedup_key = (False, None, None)
+        # A supplied notification ID is already an identity boundary. The
+        # fallback is for devices that omit stable identifiers altogether.
+        if not event_id and not notification_id:
+            duplicate, prior_id, dedup_key = reserve(
+                conversation_id, parsed_notification["sender_name"],
+                parsed_notification["message_type"], parsed_notification["content"],
+                received_at=received_at)
+        if duplicate:
+            print(f"MacroDroid duplicate suppressed conversation={conversation_id} prior={prior_id}", flush=True)
+            return jsonify(success=True,
+                           message_id=str(prior_id) if prior_id else None,
+                           conversation_id=str(conversation_id))
+        if (database.messages.count_documents({"pending_buffer": True}, limit=5000) >= 5000
+                or database.analysis_batches.count_documents({"status": "PENDING"}, limit=5000) >= 5000
+                or database.memory_jobs.count_documents({"status": "pending"}, limit=5000) >= 5000
+                or database.vector_jobs.count_documents({"status": "pending"}, limit=10000) >= 10000):
+            return jsonify(success=False, error="Queue full"), 429
         from repositories.context_provenance_repository import add_capture_source
         completeness = add_capture_source(conversation_id, "android_notification", "INCOMPLETE",
             "Notifications can omit messages and do not observe every manually sent owner reply.")
@@ -89,8 +169,13 @@ def notification():
             "completeness": completeness,
             "reason": "Notifications can omit messages and manually sent outgoing replies."}
         parsed_notification.update(recipient_reference=reference, notification_id=notification_id)
+        # Backend capture identity is the dispatch identity. The Android
+        # numeric id remains metadata because it is reused across contacts.
+        parsed_notification["notification_id"] = parsed_notification["capture_id"]
         database.conversations.update_one({"_id": conversation_id}, {"$set": {"display_name": display}})
         mid = insert_message(conversation_id, parsed_notification, event_id=event_id)
+        if dedup_key:
+            attach_message(dedup_key, mid)
         from services.reminders import alert
         import re
         text = parsed_notification.get("content") or ""

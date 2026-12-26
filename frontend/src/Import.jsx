@@ -1,6 +1,7 @@
 import { useState } from "react";
 import imports from "./api/imports";
-import { Picker, useDesk } from "./shared";
+import { Picker } from "./shared";
+import { useDesk } from "./deskState";
 function Upload({ file }) {
   const [data, set] = useState({
       name: file.name.replace(/^WhatsApp Chat with |\.txt$/gi, ""),

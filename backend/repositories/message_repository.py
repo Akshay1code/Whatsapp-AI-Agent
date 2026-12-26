@@ -12,7 +12,15 @@ def insert_message(conversation_id, parsed_notification, event_id=None):
         "content": parsed_notification.get("content"),
         "notification_title": parsed_notification.get("notification_title"),
         "notification_text": parsed_notification.get("notification_text"),
-        "pending_buffer": True,
+        "notification_metadata": parsed_notification.get("notification_metadata", {}),
+        "device_notification": parsed_notification.get("device_notification", {}),
+        "notification_slot": parsed_notification.get("notification_slot"),
+        "capture_id": parsed_notification.get("capture_id"),
+        "unresolved_identity": bool(parsed_notification.get("unresolved_identity")),
+        # Outgoing device echoes are history only and must never enter the
+        # incoming analysis buffer.
+        "pending_buffer": parsed_notification.get("direction") != "outgoing",
+        "direction": parsed_notification.get("direction", "incoming"),
         "recipient_reference": parsed_notification.get("recipient_reference"),
         "notification_id": parsed_notification.get("notification_id"),
         "conversation_type": parsed_notification.get("sender_type"),

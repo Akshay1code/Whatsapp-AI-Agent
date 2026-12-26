@@ -1,5 +1,6 @@
 import { useParams, Link } from "react-router-dom";
-import { useLoad, Load, stamp, Sources } from "./shared";
+import { Load, Sources } from "./shared";
+import { useLoad, stamp } from "./deskState";
 import api from "./api/client";
 
 export default function Source({ mid }) {

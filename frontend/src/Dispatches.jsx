@@ -1,6 +1,7 @@
 import { useState } from "react";
 import service from "./api/dispatches";
-import { Paged, stamp, useDesk, Sources } from "./shared";
+import { Paged, Sources } from "./shared";
+import { stamp, useDesk } from "./deskState";
 export default function Dispatches() {
   const { act } = useDesk(),
     [version, set] = useState(0);
@@ -9,7 +10,7 @@ export default function Dispatches() {
       <h2>Dispatch history</h2>
       <p>ATTEMPTED does not confirm delivery. Unavailable or uncertain drafts remain here for manual sending.</p>
       <button onClick={() => set(version + 1)}>Refresh</button>
-      <Paged service={service} version={version}>
+      <Paged service={service} version={version} poll={5000}>
         {(m) => (
           <>
             <b>
@@ -33,7 +34,7 @@ export default function Dispatches() {
                     await act(
                       () => service.post({}, "/" + m.dispatch_id + "/cancel"),
                       "Cancelled",
-                      "Cancel simulation?",
+                      "Cancel dispatch?",
                     )
                   )
                     set(version + 1);

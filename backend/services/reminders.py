@@ -6,10 +6,22 @@ from services.automation import now, sweep
 
 
 def alert(key, title, cid=None, sources=None):
-    severity = "INFO" if key.startswith("task:") else "HIGH" if key.startswith("dispatch:") else "REVIEW"
-    db.alerts.update_one({"key": key}, {"$setOnInsert": {
-        "title": title, "severity":severity, "conversation_id": cid, "source_message_ids": sources or [],
-        "read": False, "created_at": now()}}, upsert=True)
+    low = title.casefold()
+    if key.startswith("login:") or any(x in low for x in ("security", "phishing", "otp", "credential")):
+        category, severity = "SECURITY", "HIGH"
+    elif "unverified identity" in low:
+        category, severity = "IDENTITY_VERIFICATION", "MEDIUM"
+    elif "no supported recipient-facing answer" in low:
+        category, severity = "AI_LIMITATION", "INFO"
+    elif any(x in low for x in ("failed", "unavailable", "queue")):
+        category, severity = "OPERATIONAL", "MEDIUM"
+    else:
+        category, severity = "POLICY", "INFO"
+    stamp = now()
+    db.alerts.update_one({"key": key}, {"$set": {"last_seen_at": stamp, "category": category, "severity": severity},
+                         "$setOnInsert": {"title": title, "conversation_id": cid, "source_message_ids": sources or [],
+                                          "read": False, "status": "OPEN", "created_at": stamp},
+                         "$inc": {"occurrences": 1}}, upsert=True)
 
 
 def infer(cid, title, sources, kind, origin):

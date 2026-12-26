@@ -23,6 +23,8 @@ Open http://127.0.0.1:5176 and enter the value of USER_API_TOKEN from backend/.e
 
 ## Implementation and inventory
 
+Conversations opens the incoming feed. It shows saved Android notifications newest first, including messages awaiting analysis. The latest feed page, conversation list and open thread refresh every five seconds while visible. Older pages stay fixed while you read. Imported chats appear in thread history only.
+
 - main.jsx handles session gating, the error boundary, hash routes, responsive navigation, owner confirmations and overview refresh. shared.jsx supplies cancellable reads, polling, pagination, search and IST formatting. The browser polls the overview every 15 seconds while visible. The session lasts eight hours at most.
 - src/api/client.js centralizes Axios. The resource modules are dashboard, conversations, assistant, drafts, profiles, memories, tasks, alerts, imports, analytics, settings, health and dispatches.
 - Overview.jsx retains the SVG character in mascot/Mascot.jsx, emotions.js and particles.jsx with hooks/useLife.js. components/Surface.jsx, desk.css and style.css provide the shared visual treatment. The lightning button and Ctrl/Cmd+K open overview shortcuts.

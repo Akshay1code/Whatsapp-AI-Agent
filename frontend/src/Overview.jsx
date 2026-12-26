@@ -3,7 +3,8 @@ import { useState, useEffect, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Mascot } from "./mascot/Mascot";
 import { Card } from "./components/Surface";
-import { useDesk, Load, Rows, Picker, Sources, stamp } from "./shared";
+import { Load, Rows, Picker, Sources } from "./shared";
+import { useDesk, stamp } from "./deskState";
 import settings from "./api/settings";
 import assistant from "./api/assistant";
 import api from "./api/client";
@@ -52,7 +53,7 @@ export default function Overview() {
           ? d.attention?.some((item) => item.severity === "HIGH")
             ? "alert"
             : "worried"
-      : d?.security
+      : d?.security_active
         ? "alert"
         : busy || d?.processing
           ? "thinking"
@@ -231,6 +232,7 @@ export default function Overview() {
               )}
               <section className="card">
                 <h3>Recent unanswered</h3>
+                <Link className="underline" to="/conversations">View all incoming messages</Link>
                 <Rows items={d.unanswered}>
                   {(m) => (
                     <>
@@ -277,6 +279,36 @@ export default function Overview() {
                         </b>
                         <p>{m.generated_reply || m.decision_reason}</p>
                         <small>{stamp(m.updated_at || m.created_at)}</small>
+                        {name === "Approvals" && m.approval_status === "PENDING_APPROVAL" && (
+                          <div className="actions">
+                            <button
+                              className="dark"
+                              disabled={busy || !Number.isInteger(m.version) || !m.generated_reply || m.generated_reply.includes("[REDACTED]") || new Date(m.created_at).getTime() + 86400000 <= Date.now()}
+                              onClick={() => act(
+                                () => api.patch("reply-drafts/" + m._id, {
+                                  approval_status: "APPROVED",
+                                  approved_reply: m.generated_reply,
+                                  version: m.version,
+                                  delivery_mode: "WHATSAPP",
+                                }),
+                                "Queued for WhatsApp. Track progress in Dispatches.",
+                                "Send this exact reply to WhatsApp through MacroDroid?",
+                              )}
+                            >
+                              Approve &amp; send to WhatsApp
+                            </button>
+                            <button
+                              disabled={busy}
+                              onClick={() => act(
+                                () => api.patch("reply-drafts/" + m._id, { approval_status: "REJECTED" }),
+                                "Draft rejected",
+                              )}
+                            >
+                              Reject
+                            </button>
+                            <Link className="underline" to="/approvals">Review / edit drafts</Link>
+                          </div>
+                        )}
                       </>
                     )}
                   </Rows>

@@ -208,6 +208,7 @@ export const Mascot = memo(function Mascot2({ emotion, typing }) {
                                   stroke="white"
                                   strokeWidth={joy || asleep ? 3 : 1.6}
                                   strokeLinecap="round"
+                                  initial={false}
                                   animate={{
                                     d: `M${cx - 7} 97 Q${cx} ${97 - Math.max(0, eye - 16)} ${cx + 7} 97 Q${cx + 6} ${97 + eye} ${cx} ${97 + eye} Q${cx - 6} ${97 + eye} ${cx - 7} 97Z`,
                                     opacity: joy || asleep ? 0 : 1,
@@ -219,6 +220,7 @@ export const Mascot = memo(function Mascot2({ emotion, typing }) {
                                   stroke="white"
                                   strokeWidth="2.6"
                                   strokeLinecap="round"
+                                  initial={false}
                                   animate={{
                                     d: `M${cx - 10} 97 Q${cx} ${joy ? 79 : asleep ? 105 : 97} ${cx + 10} 97`,
                                     opacity: eye > 16 ? 0 : 1,
@@ -257,6 +259,7 @@ export const Mascot = memo(function Mascot2({ emotion, typing }) {
                         stroke="white"
                         strokeLinecap="round"
                         strokeWidth="3.2"
+                        initial={false}
                         animate={{
                           d: `M${wide ? 161 : 166} 122 Q178 ${122 + mouth} ${wide ? 194 : 188} ${idle || is("cool") ? 114 : 122}`,
                           opacity:

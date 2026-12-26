@@ -1,6 +1,7 @@
 """Opt-in MacroDroid relay for trusted private Wi-Fi only."""
 import argparse
 import re
+import socket
 from urllib.parse import urlsplit
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -68,6 +69,13 @@ def serve(interface, phone=None):
         raise ValueError("Phone is outside the Wi-Fi subnet")
 
     class LocalServer(ThreadingHTTPServer):
+        allow_reuse_address = False
+
+        def server_bind(self):
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            super().server_bind()
+
         def verify_request(self, request, address):
             peer = IPv4Address(address[0])
             return peer in interface.network and (not phone or peer in (phone, interface.ip))

@@ -7,7 +7,8 @@ import {
   YAxis,
   Tooltip,
 } from "recharts";
-import { Load, useLoad, Picker } from "./shared";
+import { Load, Picker } from "./shared";
+import { useLoad } from "./deskState";
 import api from "./api/analytics";
 const date = (d) => d.toLocaleDateString("sv-SE", { timeZone: "Asia/Kolkata" });
 function bounds(name) {

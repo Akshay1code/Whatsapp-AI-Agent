@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { createServer } from "vite";
 let server, child;
 const owner = randomUUID();
+const device = randomUUID();
 test.beforeAll(async () => {
   child = spawn(
     "../backend/venv/Scripts/python.exe",
@@ -12,6 +13,7 @@ test.beforeAll(async () => {
       env: {
         ...process.env,
         TEST_OWNER: owner,
+        TEST_DEVICE: device,
         ENABLE_STAGE2_ATTENTION: "true",
         FRONTEND_ORIGIN: "http://127.0.0.1:5192",
       },
@@ -41,6 +43,10 @@ test.afterAll(async () => {
 import { test, expect } from "@playwright/test";
 test("local owner journey", async ({ page }) => {
   const errors = [];
+  page.on("console", (msg) => {
+    if (/Expected moveto|createRoot\(|Could not Fast Refresh|React Router Future Flag|removeChild/.test(msg.text()))
+      errors.push(msg.text());
+  });
   page.setDefaultTimeout(8000);
   page.on("pageerror", (e) => {
     console.error(e.message);
@@ -57,6 +63,13 @@ test("local owner journey", async ({ page }) => {
   await page.getByLabel("Owner token").fill(owner);
   await button("Sign in").click();
   await expect(page.getByText("Recent unanswered")).toBeVisible();
+  for (const path of ["/src/shared.jsx", "/src/Root.jsx"]) {
+    const refreshed = page.waitForEvent("console", {
+      predicate: (msg) => msg.text().includes("hot updated: " + path),
+    });
+    await server.reloadModule(await server.moduleGraph.getModuleByUrl(path));
+    await refreshed;
+  }
   await expect(page.getByText("Attention to review")).toBeVisible();
   await page.getByRole("button", { name: "ACKNOWLEDGED" }).first().click();
   await expect(page.getByText("INCOMPLETE", { exact: false })).toBeVisible();
@@ -80,6 +93,19 @@ test("local owner journey", async ({ page }) => {
   await page.locator("select").first().selectOption("All time");
   await expect(page.locator(".metrics div").first()).toContainText("4");
   await go("Conversations");
+  await expect(page.getByRole("heading", { name: "AI Agent" })).toBeVisible();
+  await expect(page.getByPlaceholder("Message your AI Agent...")).toBeVisible();
+  async function receive(message) {
+    const response = await page.request.post("/api/notification", {
+      headers: { "X-Webhook-Token": device },
+      data: { sender: "Live contact", message, recipient_reference: "livecontact", notification_id: randomUUID() },
+    });
+    expect(response.ok()).toBeTruthy();
+    await expect(page.getByRole("heading", { name: "AI Agent" })).toBeVisible({ timeout: 12000 });
+  }
+  await receive("First incoming request");
+  // WhatsApp message timelines are intentionally not rendered here.
+  await receive("Second incoming request");
   await page.getByRole("button", { name: /Jo ·/ }).click();
   await expect(page.getByText("Hello", { exact: true })).toBeVisible();
   await go("Settings");
@@ -126,7 +152,7 @@ test("local owner journey", async ({ page }) => {
   await page.getByLabel("Draft", { exact: true }).fill("Monday");
   await button("Save revision").click();
   await expect(page.getByText(/v2/)).toBeVisible();
-  await button("Approve").click();
+  await button("Approve & send to WhatsApp").click();
   await go("Dispatches");
   await expect(page.getByText(/QUEUED/)).toBeVisible();
   await button("Cancel").click();

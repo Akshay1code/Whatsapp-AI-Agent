@@ -22,3 +22,9 @@ class AgentState(TypedDict, total=False):
     instruction_resolution: dict
     multilingual_normalization: list[dict]
     semantic_attention: dict
+    context_requirement: str
+    context_reason: str
+    retrieval_occurred: bool
+    reply_strategy: str
+    validation_rejection_reason: str
+    processing_started: float

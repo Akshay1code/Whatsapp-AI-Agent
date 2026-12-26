@@ -138,6 +138,16 @@ The first command runs deterministic checks with genuine isolated MongoDB and co
 
 ## MacroDroid simulation contract
 
+For a trusted private Wi-Fi network only, keep Flask on loopback and start the optional HTTP listener in another PowerShell terminal from the project root. HTTP carries the token and message in clear text. Use a private tunnel on untrusted networks. Never port-forward this listener.
+
+```powershell
+backend\venv\Scripts\python.exe backend/phone_listener.py 192.168.1.3/24 --phone 192.168.1.5
+```
+
+Replace the addresses with the current PC Wi-Fi address and subnet prefix, then the phone address. Omitting `--phone` allows clients on that subnet. The listener runs independently of Flask. Restart it after a PC reboot or Wi-Fi address change. Stop with Ctrl+C when running interactively.
+
+Open `http://192.168.1.3:5000/health` from the phone. Configure MacroDroid to POST JSON to `http://192.168.1.3:5000/api/notification` with the device header described below. A 401 indicates failed authentication, 415 indicates a missing or incorrect JSON content type and 502 means the relay could not complete the local Flask request.
+
 These are required adapter capabilities, not a claim that a particular Android version exposes them. Start with synthetic local notifications. Use a private authenticated tunnel or a controlled HTTPS gateway to the loopback backend. Never put either credential in a URL, log, public macro or screenshot.
 
 1. Use a notification trigger scoped to WhatsApp. Grant notification access only on a test device. Provide the sender, text, stable opaque conversation identifier, and a notification-instance identifier. Maintain a local mapping to the exact original notification and account. Never derive identity from a display name. A reused Android notification slot is insufficient. Include a unique event_id that stays constant across webhook retries.

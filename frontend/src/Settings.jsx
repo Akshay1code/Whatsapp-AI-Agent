@@ -1,6 +1,7 @@
 import { useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { useDesk, Load, useLoad, Picker } from "./shared";
+import { Load, Picker } from "./shared";
+import { useDesk, useLoad } from "./deskState";
 import Contact from "./Contact";
 import settings from "./api/settings";
 import health from "./api/health";
@@ -41,6 +42,7 @@ export default function Settings() {
               onSubmit={(e) => {
                 e.preventDefault();
                 const data = Object.fromEntries(new FormData(e.currentTarget));
+                data.simulation = data.simulation === "true";
                 for (const key of ["quiet_start", "quiet_end", "hourly_limit"])
                   data[key] = Number(data[key]);
                 data.allow_groups = !!data.allow_groups;
@@ -64,6 +66,13 @@ export default function Settings() {
                   <option key={x}>{x}</option>
                 ))}
               </select>
+              <label>
+                Delivery
+                <select name="simulation" defaultValue={String(cfg.simulation)}>
+                  <option value="true">Simulate delivery</option>
+                  <option value="false">Send approved replies through MacroDroid</option>
+                </select>
+              </label>
               <label>
                 <input
                   type="checkbox"

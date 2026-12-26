@@ -143,6 +143,34 @@ def permitted(draft):
                 last["received_at"].replace(tzinfo=timezone.utc) > now() - timedelta(hours=24))
 
 
+def dispatch_validation_reasons(job, data, *, exact=None):
+    """Return safe, structured reasons why a device transition is rejected."""
+    reasons = []
+    for field in ("notification_id", "recipient_reference"):
+        if data.get(field) != job.get(field):
+            reasons.append({"code": "IDENTITY_MISMATCH", "field": field})
+    if not job.get("simulation", True):
+        for field in ("notification_title", "notification_text"):
+            if data.get(field) != job.get(field):
+                reasons.append({"code": "CAPTURE_MISMATCH", "field": field})
+    profile = db.contact_profiles.find_one({"conversation_id": job["conversation_id"]}) or {}
+    conversation = db.conversations.find_one({"_id": job["conversation_id"]}) or {}
+    cfg = settings()
+    if profile.get("user_verified") is not True:
+        reasons.append({"code": "CONTACT_NOT_VERIFIED"})
+    if profile.get("reply_allowed") is not True:
+        reasons.append({"code": "REPLIES_NOT_ALLOWED"})
+    if conversation.get("conversation_type") != "PERSONAL":
+        reasons.append({"code": "NON_PERSONAL_CONVERSATION"})
+    if cfg.get("kill_switch"):
+        reasons.append({"code": "KILL_SWITCH_ACTIVE"})
+    if cfg.get("mode") == "ANALYSIS_ONLY":
+        reasons.append({"code": "ANALYSIS_ONLY_MODE"})
+    if exact is False and not reasons:
+        reasons.append({"code": "NOTIFICATION_NOT_EXACT"})
+    return reasons
+
+
 def sweep():
     stamp = now()
     drafts.update_many({"delivery_status": "QUEUED", "expires_at": {"$lte": stamp}},
@@ -169,7 +197,8 @@ def approve(key, payload):
             return drafts.find_one({"_id": key})
         simulation = payload.get("delivery_mode", "SIMULATION" if settings()["simulation"] else "WHATSAPP") == "SIMULATION"
         source = db.messages.find_one({"_id": draft["message_id"], "conversation_id": draft["conversation_id"]}) or {}
-        matching = {k: source.get(k) for k in ("notification_title", "notification_text")}
+        matching = {k: source.get(k) for k in ("notification_title", "notification_text",
+                                               "capture_id", "notification_slot", "device_notification")}
         if not simulation:
             draft.update(matching, simulation=False)
             if not real_dispatch_allowed(draft):
@@ -226,7 +255,11 @@ def transition(dispatch_id, data, claim=False):
         exact = match == "EXACT" and all(data.get(k) == job[k] for k in ("notification_id", "recipient_reference"))
         if not job.get("simulation", True):
             exact = exact and all(data.get(k) == job.get(k) for k in ("notification_title", "notification_text"))
+        for field in ("package_name", "notification_tag", "notification_key", "android_notification_id"):
+            if field in job.get("device_notification", {}):
+                exact = exact and data.get(field) == job["device_notification"].get(field)
         changes = {"delivery_status": "CANCELLED"}
+        cancellation_reasons = []
         if not claim and job["delivery_status"] == data.get("result") and data.get("result") in (
                 "SIMULATED", "ATTEMPTED", "FAILED", "UNKNOWN_DELIVERY", "NOTIFICATION_UNAVAILABLE") and exact:
             return job
@@ -245,12 +278,19 @@ def transition(dispatch_id, data, claim=False):
                 if data.get("result") not in (("SIMULATED" if job.get("simulation", True) else "ATTEMPTED"), "FAILED"):
                     raise BadRequest()
                 changes["delivery_status"] = data["result"]
+        elif claim:
+            cancellation_reasons = dispatch_validation_reasons(job, data, exact=exact)
         query["expires_at"] = {"$gt": now()}
         if not claim:
             query["lease_until"] = {"$gt": now()}
         changes["updated_at"] = now()
         if changes["delivery_status"] in ("FAILED","UNKNOWN_DELIVERY","CANCELLED"):
-            changes["failure_reason"] = "Target mismatch or permission revoked" if changes["delivery_status"] == "CANCELLED" else "Device reported " + changes["delivery_status"]
+            if changes["delivery_status"] == "CANCELLED":
+                changes["failure_reason"] = (cancellation_reasons[0]["code"]
+                                              if cancellation_reasons else "DISPATCH_VALIDATION_FAILED")
+                changes["failure_details"] = cancellation_reasons or [{"code": "DISPATCH_VALIDATION_FAILED"}]
+            else:
+                changes["failure_reason"] = "Device reported " + changes["delivery_status"]
         update = {"$set": changes}
         if changes["delivery_status"] == "ATTEMPTED":
             changes["record_kind"] = "device_reported_attempt"

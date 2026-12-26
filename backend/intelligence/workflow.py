@@ -1,5 +1,6 @@
 """Small LangGraph workflow for analysis and approval-only reply drafts."""
 from langgraph.graph import END, START, StateGraph
+from time import perf_counter
 
 from intelligence.agent_state import AgentState
 from intelligence.decision_engine import evaluate_policy, is_sensitive
@@ -24,11 +25,13 @@ def validate_message(state):
         errors.append("message or conversation identity is missing")
     if message.get("conversation_id") != state.get("conversation_id"):
         errors.append("conversation identity mismatch")
-    return {"errors": errors}
+    return {"errors": errors, "processing_started": perf_counter()}
 
 
 def check_eligibility(state):
     message = state["message"]
+    if message.get("unresolved_identity") or message.get("conversation_type") == "UNRESOLVED":
+        return {"decision": "IGNORE", "decision_reason": "Unresolved notification identity"}
     if not str(message.get("content") or "").strip():
         return {"decision": "IGNORE", "decision_reason": "Empty notification content"}
     if message.get("message_type") != "TEXT":
@@ -39,7 +42,34 @@ def check_eligibility(state):
 
 
 def retrieve_context_node(state):
-    if state.get("batch_messages"):
+    from intelligence.context_requirement import decide
+    requirement = decide(current_text(state))
+    routing = {"context_requirement": requirement.decision, "context_reason": requirement.reason,
+               "retrieval_occurred": requirement.decision != "NOT_REQUIRED"}
+    if requirement.decision == "NOT_REQUIRED":
+        from repositories.contact_profile_repository import get_profile
+        profile = get_profile(state["conversation_id"]) or {}
+        return {**routing, "conversation_context": "", "source_message_ids": [],
+                "contact_profile": profile, "message": dict(state["message"], contact_profile=profile)}
+    if requirement.decision == "UNCERTAIN":
+        from repositories.message_repository import get_history_before
+        from repositories.contact_profile_repository import get_profile
+        current_messages = state.get("batch_messages") or [state["message"]]
+        earliest = min(current_messages, key=lambda m: m["received_at"])
+        messages = get_history_before(state["conversation_id"], earliest["received_at"], earliest["_id"], 3)
+        source_ids = [str(m["_id"]) for m in messages]
+        profile = get_profile(state["conversation_id"]) or {}
+        from intelligence.retrieval.context_builder import build_budgeted_context
+        context, metrics = build_budgeted_context(current_messages, messages, [], [], profile)
+        if metrics.get("oversized"):
+            raise OverflowError("Batch exceeds context budget")
+        context = context.removeprefix("Current batch:\n" + build_context(current_messages)).strip()
+        return {**routing, "conversation_context": context,
+                "source_message_ids": metrics.get("sources", source_ids), "contact_profile": profile,
+                "context_metrics": metrics,
+                "persistent_memories": [],
+                "message": dict(state["message"], contact_profile=profile)}
+    elif state.get("batch_messages"):
         messages, source_ids = retrieve_batch_context(state["batch_messages"])
         current_messages = state["batch_messages"]
     else:
@@ -62,7 +92,7 @@ def retrieve_context_node(state):
         context = ("Capture completeness: INCOMPLETE. Notifications and visible prior records may omit "
                    "manually sent replies or messages. Absence of a record does not establish that an event "
                    "did not happen.\n" + context)
-    return {"conversation_context": context, "source_message_ids": source_ids,
+    return {**routing, "conversation_context": context, "source_message_ids": source_ids,
             "contact_profile": profile, "persistent_memories": memories,
             "message": message, "context_metrics": context_metrics}
 
@@ -132,6 +162,7 @@ def policy_node(state):
         return {"decision":"NOTIFY_USER","decision_reason":"Owner instruction restricts replies","approval_status":"NOT_REQUIRED"}
     raw = "\n".join(m["content"] for m in texts)
     message = dict(state["message"], content=raw, automation=settings(),
+                   context_requirement=state.get("context_requirement"),
                    has_history="Content:" in state.get("conversation_context", ""))
     decision, reason = evaluate_policy(message, state.get("message_analysis"))
     normalization_blocked = any(
@@ -157,8 +188,8 @@ def policy_node(state):
     extra = {"instruction_resolution": resolved} if resolved.get("status") == "RESOLVED" else {}
     if decision == "FALLBACK_REPLY_WITH_ALERT":
         return {"decision": decision, "decision_reason": reason, "approval_status": "PENDING_APPROVAL",
-                "generated_reply": message["automation"]["fallback"], **extra}
-    return {"decision": decision, "decision_reason": reason,
+                "generated_reply": message["automation"]["fallback"], "reply_strategy": "POLICY_FALLBACK", **extra}
+    return {"decision": decision, "decision_reason": reason, "reply_strategy": "POLICY_ONLY",
             "approval_status": "NOT_REQUIRED" if decision in {"IGNORE", "NO_REPLY_REQUIRED", "NOTIFY_USER"} else "PENDING_APPROVAL",
             **extra}
 
@@ -171,13 +202,23 @@ def generate_reply_node(state):
     if resolution.get("status") == "RESOLVED":
         # The resolver determines the commitment; this rendering step cannot
         # alter its action and remains behind the normal review/approval path.
-        return {"generated_reply": resolution["proposed_reply"]}
+        return {"generated_reply": resolution["proposed_reply"], "reply_strategy": "OWNER_INSTRUCTION"}
+    if state.get("context_requirement") == "NOT_REQUIRED":
+        from intelligence.reply_generation import generate_public_reply
+        reply = generate_public_reply(current_text(state), state.get("contact_profile") or {})
+        if reply:
+            return {"generated_reply": reply, "reply_strategy": "PUBLIC_KNOWLEDGE"}
+        return {"decision": "REVIEW_REQUIRED", "approval_status": "MANUAL_REVIEW",
+                "decision_reason": "Public reply validation failed", "validation_rejection_reason": "PUBLIC_REPLY_REJECTED"}
     reply = generate_reply(state.get("conversation_context", ""), current_text(state),
                            state["message_analysis"])
     if not reply:
-        return {"decision": "REVIEW_REQUIRED", "approval_status": "MANUAL_REVIEW",
-                "decision_reason": "No supported recipient-facing answer"}
-    return {"generated_reply": reply}
+        from intelligence.reply_generation import clarification_reply
+        return {"generated_reply": clarification_reply(current_text(state)),
+                "decision": "REVIEW_REQUIRED", "approval_status": "PENDING_APPROVAL",
+                "reply_strategy": "CLARIFICATION", "validation_rejection_reason": "UNSUPPORTED_PRIVATE_ANSWER",
+                "decision_reason": "Insufficient grounded context; clarification requires owner review"}
+    return {"generated_reply": reply, "reply_strategy": "GROUNDED"}
 
 
 def approval_node(state):
@@ -187,15 +228,24 @@ def approval_node(state):
                    batch_id=state.get("batch_id"), metadata={
                        "recipient_reference": state["message"].get("recipient_reference"),
                        "notification_id": state["message"].get("notification_id"),
+                       "capture_id": state["message"].get("capture_id"),
+                       "notification_slot": state["message"].get("notification_slot"),
+                       "device_notification": state["message"].get("device_notification", {}),
                        "category": state["message_analysis"].category,
+                       "routing": {k: state.get(k) for k in ("context_requirement", "context_reason",
+                           "retrieval_occurred", "reply_strategy", "validation_rejection_reason")},
                        "incoming_ids": [m["_id"] for m in state.get("batch_messages", [])] or [state["message_id"]],
                        "source_message_ids": state.get("source_message_ids", [])})
     return {}
 
 
 def persist_node(state):
+    from config.database import messages_collection
+    messages_collection.update_one({"_id": state.get("message_id")}, {"$set": {
+        "routing": {k: state.get(k) for k in ("context_requirement", "context_reason", "retrieval_occurred",
+                   "reply_strategy", "validation_rejection_reason")},
+        "processing_latency_seconds": max(0, perf_counter() - state.get("processing_started", perf_counter()))}})
     if state.get("message_analysis"):
-        from config.database import messages_collection
         for record in state.get("multilingual_normalization", []):
             if record.get("message_id"):
                 messages_collection.update_one({"_id": record["message_id"]},

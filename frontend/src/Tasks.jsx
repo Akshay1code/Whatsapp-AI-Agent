@@ -1,6 +1,7 @@
 import { useState } from "react";
 import tasks from "./api/tasks";
-import { Paged, useDesk, stamp, Sources } from "./shared";
+import { Paged, Sources } from "./shared";
+import { useDesk, stamp } from "./deskState";
 function Editor({ item = {}, done }) {
   const { act, busy } = useDesk();
   return (
