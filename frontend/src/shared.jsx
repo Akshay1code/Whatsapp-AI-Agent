@@ -1,6 +1,26 @@
 import { useEffect, useState } from "react";
 import { useLoad } from "./deskState";
 import { Link } from "react-router-dom";
+const dispatchModes = {
+  WHATSAPP: "Live WhatsApp dispatch",
+  SIMULATION: "Simulation",
+  PAUSED: "Dispatch paused",
+  DISABLED: "Live dispatch disabled on backend",
+};
+const dispatchStatuses = {
+  QUEUED: "Awaiting phone claim",
+  CLAIMED: "Claimed by phone",
+  SIMULATED: "Simulation completed",
+  ATTEMPTED: "Phone attempted reply · delivery unconfirmed",
+  NOTIFICATION_UNAVAILABLE: "Notification unavailable",
+  UNKNOWN_DELIVERY: "Reply outcome unknown",
+  FAILED: "Phone reported failure",
+  CANCELLED: "Dispatch cancelled",
+  EXPIRED: "Dispatch expired",
+};
+export const dispatchModeLabel = (mode) => dispatchModes[mode] || "Dispatch mode unavailable";
+export const dispatchStatusLabel = (status) => dispatchStatuses[status] || "Dispatch status unavailable";
+
 export function Load({ state, children }) {
   return state.error ? (
     <div className="load-error" role="alert">
@@ -33,7 +53,7 @@ export function Sources({ ids }) {
     </Link>
   ));
 }
-export function Picker({ onPick, poll = 0 }) {
+export function Picker({ onPick, poll = 0, includeContacts = false, contactsOnly = false, personalOnly = false }) {
   const [q, set] = useState(""),
     [search, find] = useState("");
   useEffect(() => {
@@ -47,7 +67,11 @@ export function Picker({ onPick, poll = 0 }) {
         value={q}
         onChange={(e) => set(e.target.value)}
       />
-      <Paged service={conversations} params={{ q: search }} poll={poll}>
+      <Paged service={conversations} params={{
+        q: search, ...(includeContacts && { include_contacts: 1 }),
+        ...(contactsOnly && { contacts_only: 1 }),
+          ...(personalOnly && { personal_only: 1 }),
+      }} poll={poll}>
         {(m) => (
           <button onClick={() => onPick(m)}>
             {m.display_name || m.conversation_name} · {m.conversation_type} ·{" "}

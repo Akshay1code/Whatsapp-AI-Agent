@@ -46,7 +46,7 @@ def validate_tool_proposal(name: str, arguments: dict[str, Any], allowed: set[st
     return Validation(True, "ELIGIBLE", "Tool proposal passed schema and eligibility checks.")
 
 
-def validate_recommendation(query: str, answer: str, *, evidence: str = "") -> Validation:
+def validate_recommendation(query: str, answer: str, *, evidence: str = "", require_evidence: bool = True) -> Validation:
     request = validate_owner_request(query)
     if not request.accepted:
         return request
@@ -61,7 +61,7 @@ def validate_recommendation(query: str, answer: str, *, evidence: str = "") -> V
     # merely a success-shaped wrapper. Withhold factual replies when the
     # workflow cannot attach a checkable source record.
     factual_query = re.search(r"(?i)\b(?:what|which|when|where|who|how many|did|has|have|was|were)\b", query)
-    if factual_query and text and not re.search(r"(?i)\b(?:i don't know|i do not know|i can't tell|i cannot tell|not enough|unclear|need more context|could you clarify)\b", text):
+    if require_evidence and factual_query and text and not re.search(r"(?i)\b(?:i don't know|i do not know|i can't tell|i cannot tell|not enough|unclear|need more context|could you clarify)\b", text):
         evidence_words = set(re.findall(r"[a-z0-9]+", evidence.casefold()))
         answer_words = {word for word in re.findall(r"[a-z0-9]+", text.casefold())
                         if word not in {"i", "we", "you", "the", "a", "an", "is", "are", "was", "were", "said", "that", "at", "on", "in", "to", "it", "they"}}

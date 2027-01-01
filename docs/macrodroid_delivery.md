@@ -1,52 +1,27 @@
-# Controlled MacroDroid sending
+# WhatsApp phone setup
 
-## Backend setup
+Use one incoming macro and one poller. Keep simulation on, live and automatic dispatch off, and all three compatibility switches off during setup. Disable overlapping runs, interrupted-run resumption, request logging, redirects and automatic retries. Preserve the existing persistent attempt guard.
 
-Leave the incoming macro unchanged. Its sender and message fields must already contain the exact notification title and message text. The backend preserves those strings verbatim for NEW messages. Old records without the original capture cannot be used.
+Shared globals are strings `BaseURL` (trusted HTTPS origin without trailing slash) and `DeviceToken`, plus persistent dictionary `AttemptedDispatches` keyed by dispatch ID. All requests use HTTP POST, wait for completion, send JSON with `Content-Type: application/json` and `X-Webhook-Token: DeviceToken`, and stop on errors. Use the picker and JSON Output to preserve types and escaping. Clear local outputs each run. See [wire examples](device_rollout.md#wire-examples).
 
-Real dispatch defaults to disabled. Set ENABLE_WHATSAPP_TEST_DISPATCH=true and WHATSAPP_TEST_CONTACT_TITLE to the one explicitly approved test contact's exact notification title in the backend environment, then restart Flask and the updated phone_listener.py. Do not configure a wildcard or multiple names. Keep HUMAN_APPROVAL mode. Verify the test contact and enable replies in Contact settings. No test contact has been selected by this implementation.
+## Incoming macro
 
-Use a uniquely named personal test contact with only one WhatsApp account during testing. Duplicate titles are ambiguous. The backend cannot inspect the phone tray. The original notification must still exist. This does not recover dismissed notification actions.
+Trigger **Notification Received** for WhatsApp. Locals are dictionary `In`, string `InBody` and boolean `InOK`.
 
-## Create a separate outgoing macro
+1. Set `In.trigger.title`, `.text`, `.notification_id`, `.timestamp` and `.package_name` from the original title, text, Android ID, posting time in milliseconds and package. Include optional `.text_lines` verbatim when available. Supply direction or event ID only when observed.
+2. Set `In.snapshot_at_ms` to integer epoch milliseconds immediately before **Get Notifications**. Store the full WhatsApp array in `In.active_notifications`, including summaries. Preserve title, text, id, postTime, packageName, key, tag, isGroupSummary and actions.
+3. **JSON Output** In to InBody. **HTTP Request** to `BaseURL/api/notification` with InBody, saving success to InOK. Stop. The dashboard records ignored captures including unresolved snapshots.
 
-Do not change the incoming macro. Create Approved WhatsApp test sender.
+## Poll and acknowledge macro
 
-1. Add Regular Interval trigger, one minute, and a trusted Wi-Fi constraint. Disable simultaneous execution in macro options. Keep the macro disabled while configuring. Start with manual Test actions and watch the phone during initial trials.
-2. Create global String variables BaseURL=http://192.168.1.3:5000, DeviceToken=the existing device token, TestTitle=the exact allowlisted title. Create a global Dictionary AttemptedDispatches and retain it across runs. Create local Strings PollBody, ClaimBody, AckBody, DispatchId, RecipientRef, NotificationId, OriginalTitle, OriginalText, ReplyText, ClaimId, Result; local Dictionaries Poll, Job, Claim, Ack; and local Boolean HttpOK.
-3. Add HTTP Request GET to BaseURL + /api/device/pending?limit=1. Header X-Webhook-Token uses DeviceToken. Enable waiting for completion. Save response body to PollBody and request success to HttpOK. On failure stop. Never reuse an old response.
-4. Add JSON Parse from PollBody into Poll. Stop unless success=true and items has an entry. Select items array index 0 as Job. Use the variable picker to extract the fields below. Do not type variable names as literal text.
+Trigger **Regular Interval** every minute on trusted connectivity. Locals are dictionaries `Out`, `Plan`, `Check`, `Ack`, strings `Body`, `Response`, `Result`, and booleans `OK`, `SameTray`.
 
-| JSON path | Local variable |
-| --- | --- |
-| items[0].dispatch_id | DispatchId |
-| items[0].recipient_reference | RecipientRef |
-| items[0].notification_id | NotificationId |
-| items[0].notification_title | OriginalTitle |
-| items[0].notification_text | OriginalText |
+1. Set `Out.live` to boolean false for simulation. Set `Out.snapshot_at_ms` to epoch milliseconds immediately before **Get Notifications** into `Out.active_notifications` using the same complete array. Send immediately. The backend accepts up to 3000 ms of age.
+2. **JSON Output** Out to Body. **HTTP Request** to `BaseURL/api/device/dispatch` with Body. Save success in OK and response in Response. On success **JSON Parse** Response into Plan. Require boolean success and execute fields, success true and both dispatch_id and claim_id. Otherwise stop.
+3. If execute is false, only a simulation request with simulation true and reason SIMULATED goes to step 7 with Result SIMULATED. Otherwise stop.
+4. For execute true require a live request, simulation false, target_package com.whatsapp, nonempty target_key, target_title, target_text and reply, and a future authorization_until_ms. Stop if AttemptedDispatches already contains Plan.dispatch_id. Persist true for that ID and verify the write before proceeding.
+5. **Get Notifications** again into Check.active_notifications. Keep the existing JavaScript full-array equality check against Out.active_notifications, including order, types and actions, saving the boolean to SameTray. On change use NOTIFICATION_UNAVAILABLE and go to step 7. If the clock is before the scan or at or beyond authorization_until_ms, use FAILED and go to step 7.
+6. **Notification Reply → Define manually** for WhatsApp once. Bind full title and text filters directly to Plan.target_title and Plan.target_text. Use both regex switches only when the server sends regex expressions. Otherwise use exact case-sensitive literals. Reply with Plan.reply unchanged. Set Result to ATTEMPTED after invocation, FAILED for definite failure before invocation or UNKNOWN_DELIVERY for uncertainty.
+7. Set Ack.dispatch_id and Ack.claim_id from Plan and Ack.result from Result. **JSON Output** Ack to Body. **HTTP Request** to `BaseURL/api/device/ack` with Body. Stop. Never repeat the native action or clear the attempt guard on a failed acknowledgement.
 
-5. Stop if OriginalTitle differs from TestTitle, either original field is empty, or AttemptedDispatches already contains DispatchId. Preserve spaces, line breaks, punctuation and emoji.
-6. During initial testing, visually verify exactly one matching WhatsApp notification before claiming. Set match=EXACT only then. Use MISSING, EXPIRED or AMBIGUOUS otherwise. An unattended presence check requires an installed device action that can verify exact title and text uniquely. If unavailable, keep this check supervised.
-7. Build a dictionary with match, recipient_reference=RecipientRef, notification_id=NotificationId, notification_title=OriginalTitle, notification_text=OriginalText. Serialize it with JSON Output into ClaimBody. This correctly escapes quotes and line breaks; do not concatenate raw notification text into JSON.
-8. HTTP Request POST BaseURL + /api/device/ + DispatchId + /claim. Headers X-Webhook-Token and Content-Type application/json. Body ClaimBody. Wait, store response and JSON Parse into Claim. Proceed only on HTTP success, success=true and delivery_status=CLAIMED. A missing or mismatched notification cancels the dispatch while retaining the draft.
-9. Extract Claim.claim_id to ClaimId and Claim.approved_reply to ReplyText. Check Claim.notification_title and Claim.notification_text equal the polled values. Claim.lease_until gives the deadline, 60 seconds after claim. Stop if expired. If Claim.simulation=true skip Notification Reply and set Result=SIMULATED.
-10. For real sending, persist AttemptedDispatches[DispatchId]=true BEFORE the reply action. Never retry the reply action for that ID after a timeout, reboot or uncertain result. A second server claim also fails.
-11. Add Notification Reply, choose Define manually. Set Notification title to OriginalTitle, Message text to OriginalText, Reply text to ReplyText, each using the variable picker. Select WhatsApp if an application selector is available. Use exact matching where offered. Do not use notification variables from the interval trigger or match on display name alone.
-12. Set Result=ATTEMPTED if the action ran, NOTIFICATION_UNAVAILABLE if the notification was definitely absent, FAILED for another definite failure, or UNKNOWN_DELIVERY if uncertain. If your action exposes no reliable result, do not invent a success flag. Action completion does not prove sending or delivery. SENT and DELIVERED are rejected.
-13. Build Ack with all five claim fields, plus claim_id=ClaimId and result=Result. After claiming, retain match=EXACT and use the result field to report subsequent disappearance. JSON Output into AckBody. HTTP POST BaseURL + /api/device/ + DispatchId + /report, same headers, body AckBody. Wait and parse the response. On network failure retain this body and retry only the acknowledgement, never the reply action. A lease expiry may leave UNKNOWN_DELIVERY and require manual review.
-
-## Owner testing
-
-Receive a fresh notification from the test contact, review the draft and click Approve & send to WhatsApp. Keep the notification visible during the first trial. The phone receives reply text only after claiming. Queue expiry is five minutes. Claim expiry is 60 seconds. Expired or abandoned jobs are not automatically retried.
-
-Test dismissed notifications separately. Report MISSING before claim or NOTIFICATION_UNAVAILABLE after claim. The approved text stays in Dispatches for manual copy/paste. ATTEMPTED is an attempt report only; inspect the actual WhatsApp chat during tests. No endpoint certifies recipient delivery.
-
-Test wrong contact, wrong title/text, duplicate polling, repeated acknowledgements and disabled allowlist. Never clear AttemptedDispatches to retry an uncertain send.
-
-Use HTTP only on trusted private Wi-Fi. Do not expose this listener to the internet. Automatic replies remain disabled; every queued reply requires explicit approval. Existing queued jobs retain their mode but real claims recheck the test allowlist.
-
-## Configuration references and device limits
-
-The Define manually title, message and reply fields are based on the device testing supplied for this task. MacroDroid labels can vary by version. Official HTTP Request and JSON Parse walkthrough: https://www.youtube.com/watch?v=PikZoycOXMg . Select dictionary entries through the variable picker instead of guessing magic-text syntax.
-
-No outgoing macro is installed by repository changes. Real phone execution and delivery remain unverified until this macro is configured. Android background restrictions can delay periodic execution.
+Keep the device in simulation when durable writes, comparison, native filters or clock checks cannot be verified. Restore simulation and disable live dispatch and all three compatibility switches after any separately authorized controlled test.

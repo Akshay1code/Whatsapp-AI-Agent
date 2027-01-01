@@ -45,6 +45,12 @@ def build_owner_context(decision_type, query, *, contact_conversation_id=None, b
     dropped = []
     optional = []
     for item in profile.get("preferences", []):
+        expiry = item.get("expires_at")
+        if expiry and (expiry if expiry.tzinfo else expiry.replace(tzinfo=timezone.utc)) <= now:
+            continue
+        if item.get("category") in {"fact", "schedule", "busy"}:
+            # Shared only through the scoped fact resolver.
+            continue
         if item.get("status") != "CONFIRMED":
             continue
         text_words = {word.casefold().strip(".,?!") for word in item.get("value", "").split()}

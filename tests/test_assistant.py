@@ -28,6 +28,23 @@ def test_unknown_tools_are_not_executed(monkeypatch):
     assert result["tool_results"] == []
 
 
+def test_contact_resolution_normalizes_emoji_and_refuses_duplicate_name(monkeypatch):
+    from bson import ObjectId
+    from intelligence import assistant_workflow as module
+    first, second = ObjectId(), ObjectId()
+    class Conversations:
+        def find(self, query, projection):
+            return [
+                {"_id": first, "display_name": "Atharva Bhangale 🙂"},
+                {"_id": second, "display_name": "Atharva Bhangale"},
+            ]
+    monkeypatch.setattr(module.database, "conversations", Conversations())
+    candidates, diagnostics = module.resolve_contact("Ask Atharva Bhangale")
+    assert len(candidates) == 2
+    assert diagnostics["candidate_count"] == 2
+    assert diagnostics["duplicate_name"] is True
+
+
 def test_assistant_session_result_is_persisted(monkeypatch):
     stored = []
     monkeypatch.setattr(assistant_service, "create_or_get_session", lambda session_id: None)

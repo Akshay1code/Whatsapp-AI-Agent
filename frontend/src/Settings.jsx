@@ -1,6 +1,6 @@
 import { useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { Load, Picker } from "./shared";
+import { dispatchModeLabel, Load, Picker } from "./shared";
 import { useDesk, useLoad } from "./deskState";
 import Contact from "./Contact";
 import settings from "./api/settings";
@@ -13,7 +13,7 @@ export default function Settings() {
     { act, state } = useDesk(),
     queue = useLoad((s) => health.get("/queue-status", {}, s), [], 30000);
   const [prefs, setPrefs] = useState([]), [prefText, setPrefText] = useState("");
-  const [prefCategory, setPrefCategory] = useState("communication");
+  const [prefCategory, setPrefCategory] = useState("fact");
   const [instructions, setInstructions] = useState([]), [instructionText, setInstructionText] = useState("");
   const [instructionMessage, setInstructionMessage] = useState(""), [editingPref, setEditingPref] = useState(null);
   const [editingInstruction, setEditingInstruction] = useState(null);
@@ -53,7 +53,7 @@ export default function Settings() {
                 act(
                   () => settings.patch(data),
                   "Updated",
-                  "Apply automation changes? Selective mode still requires approval.",
+                  "Apply automation changes? Selective mode can queue eligible replies for opted-in contacts.",
                 );
               }}
             >
@@ -67,12 +67,14 @@ export default function Settings() {
                 ))}
               </select>
               <label>
-                Delivery
+                Dispatch mode
                 <select name="simulation" defaultValue={String(cfg.simulation)}>
-                  <option value="true">Simulate delivery</option>
-                  <option value="false">Send approved replies through MacroDroid</option>
+                  <option value="true">Simulation</option>
+                  <option value="false">Live WhatsApp</option>
                 </select>
               </label>
+              <small>Current backend mode · {dispatchModeLabel(cfg.dispatch_mode)}</small>
+              {cfg.dispatch_mode === "DISABLED" && <small>Live dispatch requires ENABLE_WHATSAPP_DISPATCH=true on the backend.</small>}
               <label>
                 <input
                   type="checkbox"
@@ -110,8 +112,7 @@ export default function Settings() {
               <p>Assistant development candidate · {d.assistant_model} ({d.assistant_model_profile})</p>
               <p>Active workers · {d.workers.filter(Boolean).length} / 3</p>
               <small>
-                Buffer · {d.debounce}s debounce · {d.maximum_wait}s maximum ·{" "}
-                {d.maximum_messages} messages
+                Fixed batching window · {d.debounce}s
               </small>
             </article>
           )}
@@ -132,13 +133,14 @@ export default function Settings() {
         </Load>
       </section>
       <section className="panel card">
-        <h2>Owner preferences</h2>
-        <p>Confirmed preferences can personalize assistant replies. Inferred entries stay labelled until you confirm them.</p>
+        <h2>About me</h2>
+        <p>Save one confirmed fact per entry. Facts, schedules and busy status stay private until you share them in a contact profile. Communication and language preferences apply across chats.</p>
         <form className="row" onSubmit={async (e) => { e.preventDefault(); if (!prefText.trim()) return; await api.post("/owner-profile/preferences", { value: prefText.trim(), status: "CONFIRMED", category: prefCategory }); setPrefText(""); await loadPreferences(); }}>
-          <input aria-label="New owner preference" value={prefText} onChange={(e) => setPrefText(e.target.value)} placeholder="For example: Keep replies concise" />
-          <select aria-label="Preference category" value={prefCategory} onChange={(e) => setPrefCategory(e.target.value)}>{["communication", "language", "relationship", "interest", "goal", "notification", "priority", "schedule", "general"].map((x) => <option key={x}>{x}</option>)}</select>
-          <button>Add preference</button>
+          <input aria-label="New owner preference" value={prefText} onChange={(e) => setPrefText(e.target.value)} placeholder="My college hours are 9 am to 4 pm" />
+          <select aria-label="Preference category" value={prefCategory} onChange={(e) => setPrefCategory(e.target.value)}>{["fact", "busy", "schedule", "communication", "language", "relationship", "interest", "goal", "notification", "priority", "general"].map((x) => <option key={x}>{x}</option>)}</select>
+          <button>Confirm and save</button>
         </form>
+        <small>Editing or disabling a fact removes its contact permissions. Share it again after reviewing the change.</small>
         {prefs.map((p) => <div className="row" key={p.id}>
           {editingPref?.id === p.id ? <input aria-label="Edit preference" value={editingPref.value} onChange={(e) => setEditingPref({ ...editingPref, value: e.target.value })} /> : <span>{p.value}<small> · {p.status}</small></span>}
           {editingPref?.id === p.id ? <button type="button" onClick={async () => { await api.patch(`/owner-profile/preferences/${p.id}`, { value: editingPref.value, status: p.status, category: p.category || "general" }); setEditingPref(null); await loadPreferences(); }}>Save</button> : <button type="button" onClick={() => setEditingPref({ id: p.id, value: p.value })}>Edit</button>}
@@ -172,7 +174,7 @@ export default function Settings() {
         <h2>Contacts & memory</h2>
         <details>
           <summary>Choose conversation</summary>
-          <Picker onPick={(m) => change({ id: m._id })} />
+          <Picker includeContacts onPick={(m) => change({ id: m._id })} />
         </details>
         {id && <Contact key={id} id={id} />}
       </section>

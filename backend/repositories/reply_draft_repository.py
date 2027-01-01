@@ -2,6 +2,11 @@ from datetime import datetime, timezone
 
 from config.database import reply_drafts_collection
 from pymongo import ReturnDocument
+from uuid import uuid4
+
+
+def correction(draft, after, at):
+    return {"id": str(uuid4()), "before": draft["generated_reply"], "after": after, "at": at}
 
 
 def save_draft(message_id, conversation_id, generated_reply, decision_reason,
@@ -36,10 +41,12 @@ def update_draft(draft_id, status, generated_reply=None):
     draft = reply_drafts_collection.find_one({"_id": draft_id})
     if not draft or status not in VALID_TRANSITIONS.get(draft.get("approval_status"), set()):
         return None
+    events = {"provenance_history": {"kind": "draft_" + status.casefold(), "at": update["updated_at"]}}
+    if status == "REJECTED" and draft.get("generated_reply"):
+        events["feedback"] = correction(draft, None, update["updated_at"])
     return reply_drafts_collection.find_one_and_update(
-        {"_id": draft_id, "approval_status": "PENDING_APPROVAL"},
-        {"$set": update, "$push": {"provenance_history": {
-            "kind": "draft_" + status.casefold(), "at": datetime.now(timezone.utc)}}},
+        {"_id": draft_id, "approval_status": "PENDING_APPROVAL", "version": draft.get("version")},
+        {"$set": update, "$push": events},
         return_document=ReturnDocument.AFTER
     )
 

@@ -23,14 +23,18 @@ def create_or_get_session(session_id):
     return get_session(session_id)
 
 
-def append_session_messages(session_id, user_message, assistant_message):
+def append_session_messages(session_id, user_message, assistant_message, *, last_contact=None):
+    changes = {"updated_at": datetime.now(timezone.utc)}
+    if last_contact is not None:
+        changes["last_contact"] = last_contact
+    scope = {"contact": last_contact} if last_contact is not None else {}
     assistant_message = final_answer(assistant_message)
     assistant_sessions_collection.update_one(
         {"session_id": session_id},
         {"$push": {"messages": {"$each": [
-            {"role": "user", "content": user_message},
-            {"role": "assistant", "content": assistant_message},
-        ], "$slice": -12}}, "$set": {"updated_at": datetime.now(timezone.utc)}},
+            {"role": "user", "content": user_message, **scope},
+            {"role": "assistant", "content": assistant_message, **scope},
+        ], "$slice": -12}}, "$set": changes},
     )
 
 

@@ -133,7 +133,9 @@ def test_message_resolver_creates_only_approval_bound_proposal(monkeypatch):
     fake_analysis = type("Analysis", (), {"category": "Casual", "requires_reply": True,
                                           "intent": "QUESTION", "formality": "INFORMAL"})()
     monkeypatch.setattr(workflow_module, "retrieve_context", lambda message: ([], []))
-    monkeypatch.setattr(workflow_module, "assemble_context", lambda *args, **kwargs: ("", incoming_profile, [], {"sources": [], "oversized": False}))
+    from intelligence.retrieval.context_builder import ContextSections
+    monkeypatch.setattr(workflow_module, "assemble_context", lambda *args, **kwargs: (
+        ContextSections({}, []), incoming_profile, [], {"sources": [], "oversized": False}))
     monkeypatch.setattr(workflow_module, "analyze_message", lambda *args: fake_analysis)
     monkeypatch.setattr(workflow_module, "get_owner_profile", lambda: {"preferences": []})
     monkeypatch.setattr(workflow_module, "save_draft", lambda *args, **kwargs: None)

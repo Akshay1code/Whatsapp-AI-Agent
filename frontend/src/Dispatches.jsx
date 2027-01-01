@@ -1,6 +1,6 @@
 import { useState } from "react";
 import service from "./api/dispatches";
-import { Paged, Sources } from "./shared";
+import { dispatchStatusLabel, Paged, Sources } from "./shared";
 import { stamp, useDesk } from "./deskState";
 export default function Dispatches() {
   const { act } = useDesk(),
@@ -8,14 +8,15 @@ export default function Dispatches() {
   return (
     <section className="card panel">
       <h2>Dispatch history</h2>
-      <p>ATTEMPTED does not confirm delivery. Unavailable or uncertain drafts remain here for manual sending.</p>
       <button onClick={() => set(version + 1)}>Refresh</button>
       <Paged service={service} version={version} poll={5000}>
         {(m) => (
           <>
             <b>
-              {m.delivery_status} · v{m.approved_version}
+              {dispatchStatusLabel(m.delivery_status)} · v{m.approved_version}
             </b>
+            <small>{m.simulation === false ? "Live WhatsApp" : "Simulation"}</small>
+            <small>{m.approval_source === "AUTOMATIC" ? "Automatically queued" : "Manually approved"}</small>
             {m.approved_reply}
             <Sources ids={[m.message_id]} />
             {["queued_at", "claimed_at", "updated_at", "expires_at"].map(
@@ -26,8 +27,14 @@ export default function Dispatches() {
                   </small>
                 ),
             )}
-            {m.failure_reason}
-            {["QUEUED", "CLAIMED"].includes(m.delivery_status) && (
+            {m.failure_reason === "NOTIFICATION_NOT_EXACT"
+              ? "The phone could not verify one exact current notification for this recipient."
+              : m.failure_reason}
+            {["ATTEMPTED", "UNKNOWN_DELIVERY"].includes(m.delivery_status) &&
+              <small>Check the conversation in WhatsApp before taking any further action.</small>}
+            {m.delivery_status === "CLAIMED" && m.simulation === false &&
+              <small>The phone has the approved reply and may already have acted.</small>}
+            {(m.delivery_status === "QUEUED" || (m.delivery_status === "CLAIMED" && m.simulation !== false)) && (
               <button
                 onClick={async () => {
                   if (

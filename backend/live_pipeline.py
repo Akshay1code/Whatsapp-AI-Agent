@@ -55,9 +55,13 @@ def main():
                     dict(version=draft["version"], approval_status="APPROVED", approved_reply=draft["generated_reply"]))
     key = approved["dispatch_id"]
     assert call("GET", "device/pending", phone)["items"][0]["dispatch_id"] == key
-    claim = call("POST", f"device/{key}/claim", phone, dict(match="EXACT", **refs))
+    job = call("GET", "device/pending", phone)["items"][0]
+    match = {k: job[k] for k in ("capture_id", "recipient_reference", "notification_title",
+                                 "notification_text", "package_name")}
+    match.update(match="EXACT", match_count=1)
+    claim = call("POST", f"device/{key}/claim", phone, match)
     report = call("POST", f"device/{key}/report", phone,
-                  dict(match="EXACT", claim_id=claim["claim_id"], result="SIMULATED", **refs))
+                  dict(match, claim_id=claim["claim_id"], result="SIMULATED"))
     assert report["delivery_status"] == "SIMULATED"
     assert not db.messages.count_documents({"direction": "outgoing"})
     print(report)

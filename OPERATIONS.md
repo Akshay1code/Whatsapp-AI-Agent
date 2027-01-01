@@ -68,9 +68,11 @@ Keep `MONGODB_DATABASE` and `VECTOR_DATABASE_PATH` dedicated to owner testing. T
 Start Flask in the third window:
 
 ```powershell
-& .\backend\venv\Scripts\python.exe .\backend\app.py
+& .\backend\start.ps1
 Invoke-RestMethod http://127.0.0.1:5000/health
 ```
+
+The launcher selects `backend\venv` and ignores Python import paths inherited from the shell. The backend startup log identifies the Python environment and PyMongo package path. Run a single Flask instance on port 5000 and start the translation service separately.
 
 The app reads additional optional controls from `backend/.env`: `ENABLE_QUERY_REWRITE`, `BUFFER_DEBOUNCE_SECONDS`, `BUFFER_MAX_WAIT_SECONDS`, `BUFFER_MAX_MESSAGES`, `LLM_MAX_CONCURRENCY`, and the context token budget variables. Keep tracing variables false. Do not set the experimental flags to true during baseline owner evaluation.
 
@@ -153,10 +155,10 @@ These are required adapter capabilities, not a claim that a particular Android v
 1. Use a notification trigger scoped to WhatsApp. Grant notification access only on a test device. Provide the sender, text, stable opaque conversation identifier, and a notification-instance identifier. Maintain a local mapping to the exact original notification and account. Never derive identity from a display name. A reused Android notification slot is insufficient. Include a unique event_id that stays constant across webhook retries.
 2. Configure HTTP requests with X-Webhook-Token set from a protected device variable. Use application/json. POST /api/notification with sample body `{"sender":"Sample","message":"What time does yoga begin?","recipient_reference":"samplePerson","notification_id":"sampleInstance","event_id":"sampleEvent"}`. Do not install a WhatsApp reply action.
 3. On the owner side use Bearer authentication. Verify the contact identity before PATCHing its profile with `{"user_verified":true,"reply_allowed":true}`. Default mode is HUMAN_APPROVAL. Inspect the decision, evidence and exact draft. Approve its version per API.md. The automated synthetic test provides a known history item for this exercise.
-4. Poll GET /api/device/pending at a modest interval, e.g. 30 seconds. Parse items. Require exactly one active notification with the same recipient, account, package, notification instance and an available inline reply capability. If any check fails, POST /api/device/{dispatch_id}/claim with match MISSING, EXPIRED or AMBIGUOUS. Stop immediately. If the device cannot provide stable IDs, disable dispatch polling and keep ingestion unbound.
-5. On an exact match POST the claim with `{"match":"EXACT","recipient_reference":"samplePerson","notification_id":"sampleInstance"}`. Continue only on CLAIMED and simulation true. **Do not send anything.** Recheck the mapping and POST /api/device/{dispatch_id}/report with the same fields plus claim_id and result SIMULATED. Confirm the owner history shows SIMULATED and no outgoing message was created.
+4. Poll GET /api/device/pending at a modest interval. Follow the [MacroDroid matching contract](docs/macrodroid_delivery.md). For simulation, the original capture UUID, recipient reference, exact title/text, package, and count are used in the claim.
+5. Continue only on CLAIMED and simulation true. POST /api/device/{dispatch_id}/report with the same matching fields plus claim_id and result SIMULATED. Confirm the owner history shows SIMULATED.
 6. For a definite simulated failure use FAILED. For uncertainty report UNKNOWN_DELIVERY or let the lease expire. Never repeat an execution after a timeout. Reconcile manually. Test cancellation, replaced notifications, duplicate names, multiple WhatsApp accounts, grouped notifications, a locked phone, process restart and offline operation.
-7. Real dispatch requires a separate implementation, explicit owner activation, device capability validation and independent reliable execution receipts. No setting here can enable it. No unofficial clients, screen clicks or accessibility automation are used.
+7. Keep both production delivery interlocks off during this exercise. Live dispatch additionally requires explicit deployment activation, independent device recipient resolution, and a validated notification-bound reply action. Keep tests on their isolated database and Flask test client.
 
 ## Backup and recovery
 

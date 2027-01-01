@@ -1,17 +1,16 @@
 import re
 
+from intelligence.retrieval.context_builder import redact
 
 DECISIONS = {"FALLBACK_REPLY_WITH_ALERT", "IGNORE", "NO_REPLY_REQUIRED", "REVIEW_REQUIRED", "DRAFT_REPLY", "NOTIFY_USER"}
-SECRET_PATTERNS = [
-    re.compile(r"\b\d{4,8}\b"),
-    re.compile(r"(?i)\b(otp|passcode|verification code|pin|password|passwd|token|secret|api[_ -]?key|credential)\b"),
-]
 UNSUPPORTED_TYPES = {"STICKER", "GIF", "VOICE_MESSAGE", "VOICE_CALL", "VIDEO_CALL",
                      "VOICE_CALL", "CALL_EVENT", "PHOTO_IN_ONCE", "VIDEO_IN_ONCE"}
 
 
 def is_sensitive(content):
-    return any(pattern.search(str(content or "")) for pattern in SECRET_PATTERNS)
+    text = str(content or "")
+    return redact(text) != text or bool(re.search(
+        r"(?i)\b(?:otp|pin|password|passcode|verification code|passwd|credential|api[_ -]?key|token)\b", text))
 
 
 def risky(text):
@@ -60,4 +59,4 @@ def evaluate_policy(message, analysis):
         return "FALLBACK_REPLY_WITH_ALERT", "No supported answer, review neutral acknowledgement"
     if not profile.get("user_verified") or not profile.get("auto_reply_allowed"):
         return "REVIEW_REQUIRED", "Contact is not explicitly authorized for automatic replies"
-    return "DRAFT_REPLY", "Explicitly authorized contact; draft still requires approval"
+    return "DRAFT_REPLY", "Explicitly authorized contact; evaluate the draft under delivery policy"

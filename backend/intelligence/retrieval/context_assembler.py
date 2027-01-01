@@ -1,11 +1,11 @@
-from intelligence.retrieval.context_builder import build_budgeted_context
+from intelligence.retrieval.context_builder import build_context_sections
 from repositories.contact_profile_repository import get_profile
 from repositories.memory_repository import get_memories
 from repositories.summary_repository import get_summary
 
 
 def assemble_context(conversation_id, recent_messages, semantic_messages,
-                     current_messages=None, include_metrics=False, fallback_profile=None):
+                     current_messages=None, include_metrics=False, fallback_profile=None, structured=False):
     try:
         profile = get_profile(conversation_id) or {}
     except Exception:
@@ -35,7 +35,8 @@ def assemble_context(conversation_id, recent_messages, semantic_messages,
         memories = [{"updated_at": summary.get("updated_at"),
                      "memory_type": "CONVERSATION_SUMMARY",
                      "content": summary["summary"]}] + memories
-    context, metrics = build_budgeted_context(
+    context, metrics = build_context_sections(
         current_messages or [], recent_messages, semantic_messages, memories, profile
     )
-    return (context, profile, memories, metrics) if include_metrics else (context, profile, memories)
+    output = context if structured else context.render()
+    return (output, profile, memories, metrics) if include_metrics else (output, profile, memories)

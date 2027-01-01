@@ -3,7 +3,7 @@ import re
 from config.database import messages_collection
 
 
-def insert_message(conversation_id, parsed_notification, event_id=None):
+def insert_message(conversation_id, parsed_notification, event_id=None, *, message_id=None):
     """Insert one parsed notification and return its MongoDB ObjectId."""
     message_document = {
         "conversation_id": conversation_id,
@@ -14,8 +14,11 @@ def insert_message(conversation_id, parsed_notification, event_id=None):
         "notification_text": parsed_notification.get("notification_text"),
         "notification_metadata": parsed_notification.get("notification_metadata", {}),
         "device_notification": parsed_notification.get("device_notification", {}),
+        "device_direction": parsed_notification.get("device_direction"),
+        "device_is_group_summary": parsed_notification.get("device_is_group_summary"),
         "notification_slot": parsed_notification.get("notification_slot"),
         "capture_id": parsed_notification.get("capture_id"),
+        "auto_capture_eligible": parsed_notification.get("auto_capture_eligible", False),
         "unresolved_identity": bool(parsed_notification.get("unresolved_identity")),
         # Outgoing device echoes are history only and must never enter the
         # incoming analysis buffer.
@@ -32,11 +35,26 @@ def insert_message(conversation_id, parsed_notification, event_id=None):
             "reason": "Capture completeness has not been established."}),
         "received_at": parsed_notification["received_at"],
     }
+    if "notification_at" in parsed_notification:
+        message_document["notification_at"] = parsed_notification["notification_at"]
+    if message_id is not None:
+        message_document["_id"] = message_id
+    if parsed_notification.get("notification_snapshot"):
+        message_document["notification_snapshot"] = parsed_notification["notification_snapshot"]
+    for field in ("sender_reference", "participant_contact_id"):
+        if parsed_notification.get(field):
+            message_document[field] = parsed_notification[field]
+    staged = parsed_notification.get("message_object_id")
+    if staged:
+        message_document.update(_id=staged, pending_buffer=False, snapshot_staged=True)
+    identity_fields = ("conversation_id", "content",
+                       "direction", "recipient_reference")
+    if not staged:
+        identity_fields = (*identity_fields, "notification_title", "notification_text", "sender_reference")
     if event_id:
         existing = messages_collection.find_one({"event_id": event_id})
         if existing:
-            if any(existing.get(key) != message_document[key] for key in
-                   ("conversation_id", "content", "notification_id", "recipient_reference")):
+            if any(existing.get(key) != message_document.get(key) for key in identity_fields):
                 raise ValueError("Event conversation mismatch")
             return existing["_id"]
         message_document["event_id"] = event_id
@@ -44,10 +62,18 @@ def insert_message(conversation_id, parsed_notification, event_id=None):
     try:
         return messages_collection.insert_one(message_document).inserted_id
     except DuplicateKeyError:
-        existing = messages_collection.find_one({"event_id": event_id}) if event_id else None
-        if existing and all(existing.get(k) == message_document[k] for k in
-                            ("conversation_id", "notification_id", "content", "recipient_reference")):
-            return existing["_id"]
+        if message_id is not None and messages_collection.find_one(
+                {"_id": message_id, "capture_id": message_document["capture_id"]}, {"_id": 1}):
+            return message_id
+        for field in ("event_id", "notification_snapshot"):
+            if field in message_document:
+                existing = messages_collection.find_one({field: message_document[field]})
+                if existing:
+                    if all(existing.get(k) == message_document.get(k) for k in identity_fields):
+                        return existing["_id"]
+                    raise ValueError("Notification identity collision") from None
+        if staged and messages_collection.find_one({"_id": staged, "capture_id": message_document["capture_id"]}):
+            return staged
         raise
 
 

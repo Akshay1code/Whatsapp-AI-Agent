@@ -180,15 +180,14 @@ test("local owner journey", async ({ page }) => {
   await page.getByPlaceholder("Task title").fill("Check cricket plan");
   await button("Confirm task").click();
   await expect(page.getByText("Check cricket plan")).toBeVisible();
-  await go("Assistant");
-  await page
-    .getByPlaceholder("Ask about messages or commitments")
-    .fill("What is pending?");
-  await button("Ask").click();
+  await expect(page.getByRole("link", { name: "Assistant" })).toHaveCount(0);
+  await page.goto("/#/assistant");
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await page.getByLabel("Instruction", { exact: true }).fill("What is pending?");
+  await button("Send").click();
   await expect(
     page.getByText("Synthetic answer", { exact: false }),
   ).toBeVisible();
-  await button("Delete chat").click();
   await go("Overview");
   await page.route("**/api/dashboard", (route) => route.abort());
   await button("Emergency Pause").click();
@@ -198,7 +197,6 @@ test("local owner journey", async ({ page }) => {
   await expect(page.getByText("Connected", { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   for (const name of [
-    "Assistant",
     "Settings",
     "Approvals",
     "Alerts",

@@ -85,7 +85,8 @@ def test_authenticated_notification_to_simulated_outbox(owner_context_enabled, s
     upsert_profile(cid, {"user_verified": True, "reply_allowed": True,
                          "auto_reply_allowed": True, "relationship_type": "FRIEND",
                          "preferred_language": "en"})
-    automation.configure({"mode": "HUMAN_APPROVAL" if owner_context_enabled else "SELECTIVE_AUTO_REPLY"})
+    automation.configure({"mode": "HUMAN_APPROVAL" if owner_context_enabled else "SELECTIVE_AUTO_REPLY",
+                          "simulation": True, "hourly_limit": 100})
     history_id = None
     if owner_context_enabled:
         history_id = insert_message(cid, {"sender_name": "You", "message_type": "TEXT",
@@ -178,10 +179,13 @@ def test_authenticated_notification_to_simulated_outbox(owner_context_enabled, s
         assert attention_item["policy_status"] == "SOURCE_LINKED_REVIEW_ONLY"
         assert attention_item["context_completeness"] == "INCOMPLETE"
         assert attention_item["kind"] == ("URGENT_REVIEW" if urgent_message else "APPROVAL_REVIEW")
-    if not owner_context_enabled and (urgent_message or draft is None):
-        # Review-required outcomes are valid and never force unsupported drafts.
-        assert draft is None
-        assert observed.get("decision") == "REVIEW_REQUIRED"
+    if not owner_context_enabled and (urgent_message or observed.get("decision") != "FALLBACK_REPLY_WITH_ALERT"):
+        # The live classifier may choose review, including a clarification draft.
+        assert observed.get("decision") in {"REVIEW_REQUIRED", "NOTIFY_USER", "FALLBACK_REPLY_WITH_ALERT"}
+        if draft:
+            assert draft["approval_status"] == "PENDING_APPROVAL"
+            assert draft["routing"]["reply_strategy"] in {"CLARIFICATION", "POLICY_FALLBACK"}
+            assert draft["automatic_candidate"] is False and "dispatch_id" not in draft
         print({"flag": owner_context_enabled, "stage2_attention": stage2_enabled,
                "multilingual_normalization": normalization_enabled, "model": model,
                "latency_seconds": elapsed, "llm_inference_seconds": finished_batch["metrics"]["llm_inference_seconds"],
@@ -207,10 +211,11 @@ def test_authenticated_notification_to_simulated_outbox(owner_context_enabled, s
 
     approved = automation.approve(draft["_id"], {"version": draft["version"],
         "approved_reply": draft["generated_reply"], "approval_status": "APPROVED"})
-    claimed = automation.transition(approved["dispatch_id"], {"match": "EXACT",
-        "notification_id": persisted["notification_id"], "recipient_reference": reference}, claim=True)
-    simulated = automation.transition(approved["dispatch_id"], {"match": "EXACT",
-        "notification_id": persisted["notification_id"], "recipient_reference": reference,
+    match = {"match": "EXACT", "capture_id": persisted["capture_id"], "recipient_reference": reference,
+        "notification_title": persisted["notification_title"], "notification_text": persisted["notification_text"],
+        "package_name": "com.whatsapp", "match_count": 1}
+    claimed = automation.transition(approved["dispatch_id"], match, claim=True)
+    simulated = automation.transition(approved["dispatch_id"], {**match,
         "claim_id": claimed["claim_id"], "result": "SIMULATED"})
     outbox = database.reply_drafts.find_one({"_id": draft["_id"]})
     assert simulated["delivery_status"] == "SIMULATED"

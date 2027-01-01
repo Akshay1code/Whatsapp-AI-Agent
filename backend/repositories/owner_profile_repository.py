@@ -7,6 +7,16 @@ OWNER_ID = "local-owner"
 STATUSES = {"CONFIRMED", "INFERRED", "DISABLED"}
 
 
+def active_preferences():
+    now = datetime.now(timezone.utc)
+    for item in get_owner_profile().get("preferences", []):
+        expiry = item.get("expires_at")
+        if expiry and (expiry if expiry.tzinfo else expiry.replace(tzinfo=timezone.utc)) <= now:
+            continue
+        if item.get("status") == "CONFIRMED":
+            yield item
+
+
 def get_owner_profile():
     return owner_profiles_collection.find_one({"owner_id": OWNER_ID}) or {
         "owner_id": OWNER_ID, "preferences": [], "temporary_instructions": [],

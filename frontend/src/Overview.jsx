@@ -1,6 +1,6 @@
-import { Zap } from "lucide-react";
+import { Activity, CheckCircle2, Clock3, HeartPulse, History, MessageCircle, ShieldCheck, UserRound, Zap } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { Mascot } from "./mascot/Mascot";
 import { Card } from "./components/Surface";
 import { Load, Rows, Picker, Sources } from "./shared";
@@ -8,6 +8,127 @@ import { useDesk, stamp } from "./deskState";
 import settings from "./api/settings";
 import assistant from "./api/assistant";
 import api from "./api/client";
+import drafts from "./api/drafts";
+import { ApprovalReview, WhyReply } from "./Approvals";
+
+function MessageBatches({ batches }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  if (!batches?.length) return null;
+  return (
+    <section className="card">
+      <h3>Message batches</h3>
+      <Rows items={batches}>
+        {(batch) => (
+          <>
+            <b>{batch.name} · {batch.messages.length} {batch.messages.length === 1 ? "message" : "messages"}</b>
+            <small> · {batch.status === "ACTIVE"
+              ? `Collecting · ${Math.max(0, Math.ceil((Date.parse(batch.deadline) - now) / 1000))}s left`
+              : batch.status.replaceAll("_", " ").toLowerCase()}</small>
+            <p style={{ whiteSpace: "pre-wrap" }}>{batch.messages.join("\n")}</p>
+            {batch.reply && <p><b>{batch.draft_approval_status === "PENDING_APPROVAL"
+              ? "Draft awaiting human approval" : "Reply draft"}</b> {batch.reply}</p>}
+            {batch.review_reason && (
+              <p>
+                <b>{["PUBLIC_UNSAFE_PATTERN", "PUBLIC_REDACTION_REQUIRED", "PUBLIC_SAFETY_FILTER",
+                  "PUBLIC_CONTROL_CHARACTER", "PUBLIC_PERSONAL_CLAIM"].includes(batch.review_code)
+                  ? "Candidate rejected for safety"
+                  : batch.status === "FAILED" ? "Generation failed" : "No draft generated"}</b>
+                {" · "}{batch.review_reason}
+                {batch.review_code && <> · <code>{batch.review_code}</code></>}
+                {batch.review_source_id && <> · <Link to={"/messages/" + batch.review_source_id}>View source</Link></>}
+              </p>
+            )}
+          </>
+        )}
+      </Rows>
+    </section>
+  );
+}
+
+function QuickApproval({ draft }) {
+  const { act, busy, state } = useDesk();
+  const [action, setAction] = useState(null);
+  const [text, setText] = useState(draft.generated_reply || "");
+  const reviewOpen = action === "review";
+  const editing = action === "edit";
+  const expired = new Date(draft.created_at).getTime() + 86400000 <= Date.now();
+  const close = () => {
+    setAction(null);
+    setText(draft.generated_reply || "");
+  };
+  const save = async (event) => {
+    event.preventDefault();
+    if (busy || expired || !text.trim() || text.trim() === draft.generated_reply || text.length > 3000) return;
+    const result = await act(
+      () => drafts.patch({ text, version: draft.version }, "/" + draft._id + "/text"),
+      "Draft updated.",
+    );
+    if (result) close();
+  };
+  const approve = async (delivery) => {
+    const result = await act(
+      () => drafts.patch({ approval_status: "APPROVED", approved_reply: draft.generated_reply,
+        version: draft.version, ...delivery }, "/" + draft._id),
+      "Reply queued. Check Dispatches for its status.",
+      delivery.delivery_mode === "WHATSAPP"
+        ? "Approve this exact reply for WhatsApp dispatch?"
+        : "Approve this reply for simulation?",
+    );
+    if (result) close();
+  };
+  return (
+    <div className="quick-approval">
+      <div className="quick-approval-actions">
+        <button className={reviewOpen ? "" : "dark"} aria-expanded={reviewOpen} disabled={busy || editing}
+          onClick={() => setAction(reviewOpen ? null : "review")}>
+          {reviewOpen ? "Close review" : "Review & approve"}
+        </button>
+        <button aria-expanded={editing} disabled={busy || editing || expired} onClick={() => setAction("edit")}>
+          Edit draft
+        </button>
+        <button disabled={busy} onClick={() => act(
+          () => drafts.patch({ approval_status: "REJECTED" }, "/" + draft._id),
+          "Draft rejected.",
+          "Reject this draft?",
+        )}>
+          Reject
+        </button>
+      </div>
+      {editing && (
+        <form className="quick-approval-editor" onSubmit={save}>
+          <textarea aria-label="Draft reply" value={text} maxLength={3000}
+            disabled={busy} onChange={(event) => setText(event.target.value)} />
+          <div className="quick-approval-actions">
+            <button type="submit" className="dark"
+              disabled={busy || expired || !text.trim() || text.trim() === draft.generated_reply || text.length > 3000}>
+              Save revision
+            </button>
+            <button type="button" disabled={busy} onClick={close}>Cancel</button>
+          </div>
+        </form>
+      )}
+      {reviewOpen && <ApprovalReview draft={draft} mode={state.data?.cfg?.dispatch_mode}
+        disabled={busy || !draft.generated_reply || draft.generated_reply.includes("[REDACTED]") ||
+          expired} approve={approve} />}
+    </div>
+  );
+}
+
+function Window({ title, eyebrow, icon: Icon, children, className = "" }) {
+  return (
+    <section className={`overview-window ${className}`}>
+      <div className="overview-window-heading">
+        <div className="overview-window-icon"><Icon size={18} /></div>
+        <div><small>{eyebrow}</small><h3>{title}</h3></div>
+      </div>
+      {children}
+    </section>
+  );
+}
 const aliases = {
   pause: "Pause the agent.",
   resume: "Resume the agent.",
@@ -26,7 +147,6 @@ const commands = {
   "Summarize my day.": null,
 };
 export default function Overview() {
-  const navigate = useNavigate();
   const quick = useRef();
   useEffect(() => {
     function key(e) {
@@ -42,9 +162,12 @@ export default function Overview() {
     d = state.data,
     c = d?.cfg;
   const [q, set] = useState(""),
-    [answer, result] = useState(),
+    [answer, setAnswer] = useState(),
     [ids, choose] = useState(null);
   const rule = c?.instruction?.status === "ACTIVE" ? c.instruction : null;
+  const historyItems = (d?.message_batches || [])
+    .filter((item) => item?.messages?.length)
+    .slice(0, 6);
   const emotion = state.error
     ? "offline"
     : c?.kill_switch || rule?.type === "PAUSE_TODAY"
@@ -79,7 +202,18 @@ export default function Overview() {
         text + " Confirm this change?",
       );
     if (text.trim()) {
-      navigate("/assistant", { state: { initialMessage: text.trim() } });
+      const response = await act(
+        () => assistant.post(
+          { message: text.trim(), session_id: answer?.session_id },
+          "/chat",
+          { timeout: 180000 },
+        ),
+        "Answer ready",
+      );
+      if (response) {
+        setAnswer(response);
+        set("");
+      }
     }
   }
   return (
@@ -206,114 +340,55 @@ export default function Overview() {
                 </button>
               )}
             </div>
-            <div className="columns dashboard-columns">
-              {d.attention_enabled && (
-                <section className="card">
-                  <h3>Attention to review</h3>
-                  <Rows items={d.attention}>
-                    {(item) => (
-                      <>
-                        <b>{item.severity} · {item.kind.replaceAll("_", " ")}</b>
-                        <p>{item.recommendation}</p>
-                        <small>Context: {item.context_completeness}</small>
-                        <small>{item.uncertainty}</small>
-                        <Sources ids={item.source_message_ids} />
-                        <div className="actions">
-                          {["ACKNOWLEDGED", "DISMISSED", "RESOLVED"].map((status) => (
-                            <button key={status} disabled={busy} onClick={() =>
-                              act(() => api.patch("attention/" + item._id, { status }), status.toLowerCase())
-                            }>{status}</button>
-                          ))}
+            {Object.entries(d.device_diagnostics ?? {}).map(([operation, failure]) => (
+              <p key={operation}>
+                Last {operation} issue · {failure.reason} · {failure.stage} ·{" "}
+                {failure.age_ms == null ? "Snapshot age unavailable" : String(failure.age_ms) + " ms"} · {stamp(failure.at)}
+              </p>
+            ))}
+            <div className="overview-windows">
+              <Window title="Agent history" eyebrow="Activity timeline" icon={History}>
+                <div className="agent-history-feed">
+                  {historyItems.map((item, index) => (
+                    <article className="agent-history-exchange" key={item._id || item.batch_id || index}>
+                      {item.messages.map((message, messageIndex) => (
+                        <div className="agent-history-bubble incoming" key={index + "-in-" + messageIndex}>
+                          {message}
                         </div>
-                      </>
-                    )}
-                  </Rows>
-                </section>
-              )}
-              <section className="card">
-                <h3>Recent unanswered</h3>
-                <Link className="underline" to="/conversations">View all incoming messages</Link>
-                <Rows items={d.unanswered}>
-                  {(m) => (
-                    <>
-                      <b>{m.sender_name}</b>
-                      <p>{m.content}</p>
-                      <button
-                        onClick={() =>
-                          act(
-                            () =>
-                              api.post("messages/" + m._id + "/dismiss", {}),
-                            "Dismissed",
-                            "Dismiss as resolved?",
-                          )
-                        }
-                      >
-                        Dismiss
-                      </button>
-                    </>
-                  )}
+                      ))}
+                      <div className="agent-history-bubble reaction">
+                        {item.reply || item.review_reason || item.decision_reason || "No reply generated"}
+                      </div>
+                      <small className="agent-history-time">{stamp(item.updated_at || item.created_at || item.deadline)}</small>
+                    </article>
+                  ))}
+                  {!historyItems.length && <p className="empty-window">No received messages yet.</p>}
+                </div>
+                <Link className="window-link" to="/conversations">View complete history</Link>
+              </Window>
+
+              <Window title="Human approval" eyebrow="Owner control" icon={ShieldCheck} className="approval-window">
+                <p className="window-description">Review a proposed reply before it can enter the delivery queue.</p>
+                <Rows items={d.approvals}>
+                  {(m) => <><b className="approval-status">Awaiting approval</b><p>{m.generated_reply}</p><small>{stamp(m.created_at)}</small><WhyReply draft={m} /><QuickApproval key={m._id + ":" + m.version} draft={m} /></>}
                 </Rows>
-              </section>
-              {[
-                ["Approvals", d.approvals],
-                ["Dispatches", d.recent],
-                ["Agent activity", d.activity],
-              ].map(([name, items]) => (
-                <section className="card" key={name}>
-                  <h3>
-                    <Link
-                      to={
-                        name === "Agent activity"
-                          ? "/conversations"
-                          : "/" + name.toLowerCase()
-                      }
-                    >
-                      {name}
-                    </Link>
-                  </h3>
-                  <Rows items={items}>
-                    {(m) => (
-                      <>
-                        <b>
-                          {m.delivery_status || m.decision || m.approval_status}
-                        </b>
-                        <p>{m.generated_reply || m.decision_reason}</p>
-                        <small>{stamp(m.updated_at || m.created_at)}</small>
-                        {name === "Approvals" && m.approval_status === "PENDING_APPROVAL" && (
-                          <div className="actions">
-                            <button
-                              className="dark"
-                              disabled={busy || !Number.isInteger(m.version) || !m.generated_reply || m.generated_reply.includes("[REDACTED]") || new Date(m.created_at).getTime() + 86400000 <= Date.now()}
-                              onClick={() => act(
-                                () => api.patch("reply-drafts/" + m._id, {
-                                  approval_status: "APPROVED",
-                                  approved_reply: m.generated_reply,
-                                  version: m.version,
-                                  delivery_mode: "WHATSAPP",
-                                }),
-                                "Queued for WhatsApp. Track progress in Dispatches.",
-                                "Send this exact reply to WhatsApp through MacroDroid?",
-                              )}
-                            >
-                              Approve &amp; send to WhatsApp
-                            </button>
-                            <button
-                              disabled={busy}
-                              onClick={() => act(
-                                () => api.patch("reply-drafts/" + m._id, { approval_status: "REJECTED" }),
-                                "Draft rejected",
-                              )}
-                            >
-                              Reject
-                            </button>
-                            <Link className="underline" to="/approvals">Review / edit drafts</Link>
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </Rows>
-                </section>
-              ))}
+                {!d.approvals?.length && <p className="empty-window"><CheckCircle2 size={18} /> Nothing is waiting for approval.</p>}
+                <Link className="window-link" to="/approvals">Open approvals</Link>
+              </Window>
+
+              <Window title="Recent contacts" eyebrow="Conversation pulse" icon={UserRound}>
+                <Rows items={d.recent_contacts}>
+                  {(contact) => <div className="contact-row"><div className="contact-avatar">{(contact.name || "?").slice(0, 1).toUpperCase()}</div><div><b>{contact.name || "Unknown contact"}</b><p>{contact.last_message || "No message preview"}</p><small><MessageCircle size={13} /> {contact.message_count} messages · {stamp(contact.last_at)}</small></div></div>}
+                </Rows>
+                {!d.recent_contacts?.length && <p className="empty-window">No recent contacts yet.</p>}
+                <Link className="window-link" to="/conversations">View all contacts</Link>
+              </Window>
+
+              <Window title="Agent health" eyebrow="Performance & mood" icon={HeartPulse}>
+                <div className="health-mood"><Mascot emotion={emotion} typing={0} /><div><b>{emotion === "idle" ? "Focused and ready" : `Currently ${emotion}`}</b><p>The agent is monitoring your workspace.</p></div></div>
+                <div className="health-stats"><span><strong>{d.messages || 0}</strong><small>Messages</small></span><span><strong>{d.processing || 0}</strong><small>Processing</small></span><span><strong>{d.alerts || 0}</strong><small>Alerts</small></span><span><strong>{d.pending_tasks || 0}</strong><small>Tasks</small></span></div>
+                <p className="health-status"><Activity size={15} /> {state.error ? "Offline" : "Systems operational"} <Clock3 size={15} /> Live dashboard</p>
+              </Window>
             </div>
           </>
         )}

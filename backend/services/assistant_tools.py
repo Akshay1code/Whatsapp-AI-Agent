@@ -1,11 +1,13 @@
 """Allowlisted, conversation-scoped assistant tools."""
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from typing import Optional
 
 from bson import ObjectId
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
 
-from config.database import agent_memories_collection, message_analysis_collection
+from config.database import agent_memories_collection, message_analysis_collection, messages_collection
 from repositories.contact_profile_repository import get_profile
 from repositories.conversation_repository import list_conversations
 from repositories.memory_repository import get_memories
@@ -61,6 +63,14 @@ class OptionalConversationArgs(BaseModel):
     conversation_id: Optional[str] = None
 
 
+class CountArgs(OptionalConversationArgs):
+    today: bool = False
+
+
+class PendingArgs(OptionalConversationArgs):
+    limit: int = Field(default=50, ge=1, le=50)
+
+
 class ImportantArgs(ConversationArgs):
     limit: int = Field(default=20, ge=1, le=100)
 
@@ -69,12 +79,26 @@ def _list_conversations(limit=100):
     return [_clean(item) for item in list_conversations(limit)]
 
 
+def message_record(item):
+    mid = str(item["_id"])
+    return {"message_id": mid, "source_message_ids": [mid],
+            "sender": "Me" if item.get("direction") == "outgoing" else item.get("sender_name") or "Unknown",
+            "content": item.get("content") or "", "received_at": str(item.get("received_at") or "")}
+
+
+def _recent_chats(limit=20):
+    rows = messages_collection.find().sort("received_at", -1).limit(limit)
+    return [message_record(row) for row in rows]
+
+
 def _get_recent_messages(conversation_id, limit=20):
-    return [_clean(item) for item in get_latest_messages(_object_id(conversation_id), limit)]
+    return [message_record(item) for item in get_latest_messages(_object_id(conversation_id), limit)]
 
 
 def _search_conversation(conversation_id, query, top_k=5):
-    return [_clean(item) for item in semantic_search(query, _object_id(conversation_id), top_k)]
+    cid = _object_id(conversation_id)
+    return [message_record(item) for item in semantic_search(query, cid, top_k)
+            if item.get("conversation_id") == cid]
 
 
 def _get_contact_profile(conversation_id):
@@ -91,6 +115,16 @@ def _summarize_conversation(conversation_id):
     return summaries[:5]
 
 
+def _count_messages(conversation_id=None, today=False):
+    query = {}
+    if conversation_id:
+        query["conversation_id"] = _object_id(conversation_id)
+    if today:
+        now = datetime.now(ZoneInfo("Asia/Kolkata"))
+        query["received_at"] = {"$gte": now.replace(hour=0, minute=0, second=0, microsecond=0)}
+    return messages_collection.count_documents(query)
+
+
 def _get_pending_commitments(conversation_id=None):
     if conversation_id:
         values = get_memories(_object_id(conversation_id), 50)
@@ -102,14 +136,20 @@ def _get_pending_commitments(conversation_id=None):
 
 
 def _get_important_messages(conversation_id, limit=20):
-    messages = get_latest_messages(_object_id(conversation_id), limit)
-    return [_clean(item) for item in messages if item.get("priority") in {"HIGH", "URGENT"}]
+    cid = _object_id(conversation_id)
+    ids = message_analysis_collection.distinct("message_id", {
+        "conversation_id": cid, "analysis.priority": {"$in": ["HIGH", "URGENT"]}})
+    rows = messages_collection.find({"conversation_id": cid, "_id": {"$in": ids}})
+    return [message_record(row) for row in rows.sort("received_at", -1).limit(limit)]
 
 
-def _get_pending_reply_drafts(limit=50):
+def _get_pending_reply_drafts(limit=50, conversation_id=None):
     from config.database import reply_drafts_collection
-    return [_clean(item) for item in reply_drafts_collection.find(
-        {"approval_status": "PENDING_APPROVAL"}).sort("updated_at", -1).limit(limit)]
+    query = {"approval_status": "PENDING_APPROVAL"}
+    if conversation_id:
+        query["conversation_id"] = _object_id(conversation_id)
+    return [{"message_id": str(row["message_id"])} for row in reply_drafts_collection.find(
+        query, {"message_id": 1}).sort("updated_at", -1).limit(limit)]
 
 
 def _generate_reply_draft(conversation_id, instruction, confirmed=False):
@@ -137,6 +177,10 @@ def _generate_reply_draft(conversation_id, instruction, confirmed=False):
 
 
 TOOLS = [
+    StructuredTool.from_function(_count_messages, name="count_messages",
+                                 description="Count stored messages.", args_schema=CountArgs),
+    StructuredTool.from_function(_recent_chats, name="recent_chats",
+                                 description="Recent messages across chats.", args_schema=LimitArgs),
     StructuredTool.from_function(_list_conversations, name="list_conversations",
                                  description="List known WhatsApp conversations.", args_schema=LimitArgs),
     StructuredTool.from_function(_get_recent_messages, name="get_recent_messages",
@@ -154,7 +198,7 @@ TOOLS = [
     StructuredTool.from_function(_get_important_messages, name="get_important_messages",
                                  description="Get high-priority messages for one conversation.", args_schema=ImportantArgs),
     StructuredTool.from_function(_get_pending_reply_drafts, name="get_pending_reply_drafts",
-                                 description="List reply drafts waiting for human approval.", args_schema=LimitArgs),
+                                 description="List reply drafts waiting for human approval.", args_schema=PendingArgs),
     StructuredTool.from_function(_generate_reply_draft, name="generate_reply_draft",
                                  description="Generate a pending reply draft; never sends it.", args_schema=DraftArgs),
 ]

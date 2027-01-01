@@ -4,6 +4,7 @@ import {
   Routes,
   Route,
   NavLink,
+  Navigate,
   useLocation,
 } from "react-router-dom";
 import { MotionConfig } from "framer-motion";
@@ -12,7 +13,6 @@ import {
   MessagesSquare,
   ClipboardCheck,
   Truck,
-  Bot,
   Upload,
   ChartColumn,
   Shield,
@@ -27,6 +27,7 @@ import { Desk, useLoad } from "./deskState";
 import api from "./api/client";
 import dashboard from "./api/dashboard";
 import settings from "./api/settings";
+import { dispatchModeLabel } from "./shared";
 import Overview from "./Overview";
 const Source = lazy(() => import("./Source"));
 const pages = [
@@ -34,7 +35,6 @@ const pages = [
   ["Conversations", MessagesSquare, lazy(() => import("./Conversations"))],
   ["Approvals", ClipboardCheck, lazy(() => import("./Approvals"))],
   ["Dispatches", Truck, lazy(() => import("./Dispatches"))],
-  ["Assistant", Bot, lazy(() => import("./Assistant"))],
   ["Import", Upload, lazy(() => import("./Import"))],
   ["Analytics", ChartColumn, lazy(() => import("./Analytics"))],
   ["Alerts", Shield, lazy(() => import("./Alerts"))],
@@ -68,7 +68,7 @@ function Shell({ logout }) {
       return { ...d, cfg: c.settings };
     },
     [],
-    15000,
+    5000,
   );
   const [reaction, react] = useState("");
   useEffect(() => {
@@ -136,7 +136,7 @@ function Shell({ logout }) {
               <span className={"pill " + (state.error ? "red" : "green")}>
                 {state.error ? "Offline" : cfg ? "Connected" : "Connecting"}
               </span>
-              {cfg && <span className="pill">{cfg.simulation ? "Simulation" : "MacroDroid delivery"}</span>}
+              {cfg && <span className="pill">{dispatchModeLabel(cfg.dispatch_mode)}</span>}
               {cfg && (
                 <button
                   className="red"
@@ -157,6 +157,7 @@ function Shell({ logout }) {
           </header>
           <Suspense fallback="Loading…">
             <Routes>
+              <Route path="*" element={<Navigate to="/" replace />} />
               <Route path="/messages/:id" element={<Source />} />
               {pages.map(([name, , Page]) => (
                 <Route

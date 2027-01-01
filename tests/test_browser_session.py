@@ -14,3 +14,4 @@ def test_session_requires_cookie_after_bootstrap(monkeypatch):
     monkeypatch.setenv("USER_API_TOKEN", "fresh-owner-token")
     client = app.app.test_client()
     assert client.get("/api/session").status_code == 401
+    assert client.post("/api/session", json={}).status_code == 401

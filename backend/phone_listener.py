@@ -30,9 +30,14 @@ class PhoneHandler(BaseHTTPRequestHandler):
         self.forward()
 
     def do_POST(self):
-        if self.path != "/api/notification" and not re.fullmatch(r"/api/device/[a-f0-9]{32}/(?:claim|report)", self.path):
+        if self.path == "/api/notification":
+            print(f"DIAG relay notification content_type={self.headers.get_content_type()!r} auth={'present' if bool(self.headers.get('X-Webhook-Token')) else 'missing'}", flush=True)
+        if self.path not in ("/api/notification", "/api/device/dispatch", "/api/device/ack") and not re.fullmatch(
+            r"/api/device/[a-f0-9]{32}/(?:claim|report)", self.path
+        ):
             return self.reply(404)
         if self.headers.get_content_type() != "application/json":
+            print("DIAG relay notification rejection reason=content_type", flush=True)
             return self.reply(415)
         if "Transfer-Encoding" in self.headers:
             return self.reply(411)
@@ -52,6 +57,8 @@ class PhoneHandler(BaseHTTPRequestHandler):
             conn.request(self.command, self.path, body, headers)
             response = conn.getresponse()
             status = response.status
+            if self.path == "/api/notification":
+                print(f"DIAG relay upstream status={status}", flush=True)
             data = response.read()
             if self.path == "/health":
                 data = b'{"connected":true}' if status == 200 else b'{"connected":false}'

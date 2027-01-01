@@ -40,6 +40,9 @@ def create_indexes():
         name="unique_conversation_identity",
     )
     notification_dedup_collection.create_index("dedup_key", unique=True, name="unique_notification_dedup_key")
+    notification_dedup_collection.create_index("expires_at", expireAfterSeconds=0)
+    notification_dedup_collection.create_index(
+        "accepted_at", partialFilterExpression={"pending_capture": {"$exists": True}})
     messages_collection.create_index(
         [("conversation_id", 1), ("received_at", -1)],
         name="conversation_messages_by_time",
@@ -51,7 +54,11 @@ def create_indexes():
     messages_collection.create_index([("record_kind", 1), ("_id", -1)])
     messages_collection.create_index("pending_buffer", sparse=True)
     analysis_batches_collection.create_index("message_ids")
+    analysis_batches_collection.create_index(
+        "message_ids", unique=True, name="unique_inbox_batch_message",
+        partialFilterExpression={"inbox_batch": True})
     messages_collection.create_index("event_id", unique=True, sparse=True)
+    messages_collection.create_index("notification_snapshot", unique=True, sparse=True)
     message_analysis_collection.create_index("message_id", unique=True)
     analysis_jobs_collection.create_index(
         [("status", 1), ("created_at", 1)], name="analysis_jobs_pending"
@@ -67,10 +74,16 @@ def create_indexes():
     reply_drafts_collection.create_index("batch_id", unique=True, sparse=True)
     reply_drafts_collection.create_index([("approval_status", 1), ("updated_at", -1)])
     contact_profiles_collection.create_index("conversation_id", unique=True)
+    database.group_memberships.create_index([("group_id", 1), ("contact_id", 1)], unique=True)
+    database.group_memberships.create_index("contact_id")
     agent_memories_collection.create_index([("conversation_id", 1), ("updated_at", -1)])
     memory_jobs_collection.create_index("message_id", unique=True)
     memory_jobs_collection.create_index([("status", 1), ("created_at", 1)])
-    conversation_buffers_collection.create_index("conversation_id", unique=True)
+    conversation_buffers_collection.create_index(
+        [("conversation_id", 1), ("notification_key", 1)], unique=True,
+        partialFilterExpression={"status": "ACTIVE"}, name="active_notification_window")
+    if "conversation_id_1" in conversation_buffers_collection.index_information():
+        conversation_buffers_collection.drop_index("conversation_id_1")
     conversation_buffers_collection.create_index([("status", 1), ("process_after", 1)])
     analysis_batches_collection.create_index("batch_id", unique=True)
     analysis_batches_collection.create_index([("status", 1), ("created_at", 1)])

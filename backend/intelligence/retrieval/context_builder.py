@@ -1,14 +1,21 @@
 """Safe, compact prompt context formatting."""
 import re
+from dataclasses import dataclass
 from config.buffer_settings import CONTEXT_OUTPUT_RESERVE, CONTEXT_SYSTEM_RESERVE, CONTEXT_TOKEN_BUDGET
 
 SECRET_PATTERNS = [
     re.compile(r"(?i)(?:sk-|ghp_|eyJ)[A-Za-z0-9_.-]{12,}"),
     re.compile(r"[\w.+-]+@[\w.-]+"),
     re.compile(r"(?<!\w)\+?\d(?:[ -]?\d){8,18}(?!\w)"),
-    re.compile(r"""(?i)\b(?:bearer|pin|password|passcode|passwd|credential|token|secret|api[_ -]?key|otp)\b["']?\s*(?:is\b|[:=])?\s*["']?[^\s,;"']+"""),
-    re.compile(r"\b\d{4,8}\b"),
-    re.compile(r"(?i)\b(otp|password|passwd|token|secret|api[_ -]?key|credential)\b\s*[:=]?\s*\S+"),
+    re.compile(r"""(?ix)
+        \b(?:otp|pin|verification\s+code|passcode|password|passwd|credential|token|secret|api[_ -]?key|bearer)\b
+        (?:\s+(?:code|number|value)\b)?["']?\s*
+        (?:
+            (?:is\s*)?[:=]\s*["']?[^\s,;"']+
+            | (?:is\s+)?["']?(?!is\b|out\b|of\b|the\b|to\b|and\b|was\b|has\b)
+              (?:[^\s,;"']{4,}|\d{2,})
+        )"""),
+    re.compile(r"(?i)\b\d{4,8}\s+(?:is\s+)?(?:your\s+)?(?:otp|pin|passcode|password|verification code)\b"),
 ]
 
 
@@ -45,17 +52,33 @@ def estimate_tokens(text):
     return max(1, len(str(text or "").encode("utf8")))
 
 
-def build_budgeted_context(latest_messages, recent_messages, semantic_messages,
+@dataclass
+class ContextSections:
+    sections: dict[str, list[str]]
+    evidence: list[str]
+    notice: str = ""
+    owner_evidence: tuple[str, ...] = ()
+
+    def render(self, *, include_current=True):
+        context = "\n\n".join(
+            name + ":\n" + "\n".join(lines) for name, lines in self.sections.items()
+            if lines and (include_current or name != "Current batch")
+        )
+        return "\n".join(part for part in (self.notice, context) if part)
+
+
+def build_context_sections(latest_messages, recent_messages, semantic_messages,
                            memories, profile, token_budget=None):
     budget = min(4096, token_budget or CONTEXT_TOKEN_BUDGET)
     available = budget - CONTEXT_SYSTEM_RESERVE - CONTEXT_OUTPUT_RESERVE
-    sections = {}
+    context = ContextSections({}, [])
+    sections = context.sections
     metrics = {"budget_tokens": budget, "omitted": 0, "sources": []}
 
     def include(name, line, item):
         section = sections.setdefault(name, [])
         section.append(line)
-        if estimate_tokens(render()) > available:
+        if estimate_tokens(context.render()) > available:
             section.pop()
             metrics["omitted"] += 1
             return False
@@ -63,13 +86,9 @@ def build_budgeted_context(latest_messages, recent_messages, semantic_messages,
             metrics["sources"].append(str(item["_id"]))
         return True
 
-    def render():
-        return "\n\n".join(name + ":\n" + "\n".join(lines)
-                            for name, lines in sections.items() if lines)
-
     for item in latest_messages:
         if not include("Current batch", _line(item), item):
-            return "", {**metrics, "oversized": True, "context_tokens": 0}
+            return ContextSections({}, []), {**metrics, "oversized": True, "context_tokens": 0}
 
     groups = {
         "Relevant history": [(item, _line(item)) for item in semantic_messages],
@@ -90,8 +109,19 @@ def build_budgeted_context(latest_messages, recent_messages, semantic_messages,
             if index < len(rows):
                 item, line = rows[index]
                 if str(item.get("_id")) not in metrics["sources"]:
-                    include(name, line, item)
-    context = render()
+                    if include(name, line, item) and name in {"Relevant history", "Recent"}:
+                        text = redact(item.get("content"))
+                        if text.strip():
+                            context.evidence.append(text)
+                            if item.get("direction") == "outgoing":
+                                context.owner_evidence += (text,)
     metrics["section_bytes"] = {key: len("\n".join(lines).encode("utf8"))
                                 for key, lines in sections.items()}
-    return context, {**metrics, "context_tokens": estimate_tokens(context)}
+    return context, {**metrics, "context_tokens": estimate_tokens(context.render())}
+
+
+def build_budgeted_context(latest_messages, recent_messages, semantic_messages,
+                           memories, profile, token_budget=None):
+    context, metrics = build_context_sections(latest_messages, recent_messages, semantic_messages,
+                                             memories, profile, token_budget)
+    return context.render(), metrics

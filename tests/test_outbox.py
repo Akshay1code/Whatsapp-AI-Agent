@@ -21,31 +21,45 @@ PHONE = {"X-Webhook-Token": "beta-device"}
 def client(monkeypatch):
     monkeypatch.setenv("USER_API_TOKEN", "alpha-user")
     monkeypatch.setenv("DEVICE_TOKEN", "beta-device")
-    monkeypatch.setenv("ENABLE_WHATSAPP_TEST_DISPATCH", "true")
-    monkeypatch.setenv("WHATSAPP_TEST_CONTACT_TITLE", "Same name")
+    monkeypatch.setenv("ENABLE_WHATSAPP_DISPATCH", "true")
+    monkeypatch.setenv("ENABLE_WHATSAPP_AUTO_DISPATCH", "false")
     create_indexes()
-    db.settings.update_one({"_id": "global"}, {"$set": auto.DEFAULTS}, upsert=True)
+    db.settings.update_one({"_id": "global"}, {"$set": {**auto.DEFAULTS, "hourly_limit": 100}}, upsert=True)
     return app.app.test_client()
 
 
-def prepare(client):
+def prepare(client, sender="Same name", reply="Sunday", *, direction="incoming", stable_event=True,
+            summary=False):
     refs = dict(recipient_reference=uuid4().hex, notification_id=uuid4().hex)
-    payload = dict(sender="Same name", message="Which day?", **refs)
+    if not stable_event:
+        del refs["notification_id"]
+    payload = dict(sender=sender, message="Which day?", package_name="com.whatsapp", **refs)
+    if summary is not None:
+        payload["is_group_summary"] = summary
+    if direction is not None:
+        payload["direction"] = direction
     result = client.post("/api/notification", json=payload, headers=PHONE).json
     cid = result["conversation_id"]
     key = ObjectId(result["message_id"])
     incoming = db.messages.find_one({"_id": key})
     assert incoming["record_kind"] == "notification_message"
     assert incoming["capture_provenance"]["completeness"] == "INCOMPLETE"
-    assert client.post("/api/notification", json=payload, headers=PHONE).json == result
+    if stable_event:
+        assert client.post("/api/notification", json=payload, headers=PHONE).json == result
+    else:
+        refs["notification_id"] = incoming["notification_id"]
     profile = "/api/conversations/" + cid + "/profile"
     assert client.patch(profile, headers=USER, json=dict(user_verified=True, reply_allowed=True)).status_code == 200
-    draft = save_draft(key, ObjectId(cid), "Sunday", "human", metadata=dict(
+    draft = save_draft(key, ObjectId(cid), reply, "human", metadata=dict(
         incoming_ids=[key], source_message_ids=[str(key)], **refs))
     assert draft["record_kind"] == "generated_draft"
     route = "/api/reply-drafts/" + str(draft["_id"])
-    body = dict(approval_status="APPROVED", approved_reply="Sunday", version=1)
-    return route, body, profile, dict(match="EXACT", notification_title="Same name", notification_text="Which day?", **refs)
+    body = dict(approval_status="APPROVED", approved_reply=reply, version=1)
+    return route, body, profile, dict(match="EXACT", notification_title=sender,
+        notification_text="Which day?", capture_id=result["capture_id"], package_name="com.whatsapp",
+        match_count=1, recipient_reference=refs["recipient_reference"],
+        observed_recipient_reference=refs["recipient_reference"], is_group_summary=False,
+        notification_target_bound=True)
 
 
 def queue(client):
@@ -58,6 +72,28 @@ def queue(client):
     assert stored["record_kind"] == "approved_draft"
     assert [entry["kind"] for entry in stored["provenance_history"]] == ["generated_draft", "approved_draft"]
     return "/api/device/" + approved["dispatch_id"], profile, refs
+
+
+def test_simulated_claim_reports_newer_capture_after_poll(client):
+    path, _, exact_match = queue(client)
+    dispatch_id = path.rsplit("/", 1)[-1]
+    pending = "/api/device/pending"
+    assert dispatch_id in {item["dispatch_id"] for item in client.get(pending, headers=PHONE).json["items"]}
+    captured = client.post("/api/notification", headers=PHONE, json={
+        "sender": exact_match["notification_title"], "message": exact_match["notification_text"],
+        "recipient_reference": exact_match["recipient_reference"], "event_id": uuid4().hex,
+        "package_name": "com.whatsapp", "is_group_summary": False, "direction": "incoming",
+    })
+    assert captured.status_code == 200
+    assert dispatch_id not in {item["dispatch_id"] for item in client.get(pending, headers=PHONE).json["items"]}
+    response = client.post(path + "/claim", headers=PHONE, json=exact_match)
+    assert response.status_code == 200
+    assert response.json["delivery_status"] == "CANCELLED"
+    assert response.json["simulation"] is True
+    assert response.json["failure_reason"] == "DRAFT_SUPERSEDED"
+    assert "newer message" in response.json["failure_details"][0]["reason"]
+    assert "approved_reply" not in response.json and "claim_id" not in response.json
+    assert db.reply_drafts.find_one({"dispatch_id": dispatch_id})["attempts"] == 0
 
 
 def test_races_and_restart(client):
@@ -96,11 +132,13 @@ def test_live_delivery_requires_claim_and_reports_once(client):
 
 def test_explicit_whatsapp_approval(client):
     route, body, _, refs = prepare(client)
+    assert auto.settings()["simulation"] is True
+    assert client.patch(route, headers=USER, json=dict(body, delivery_mode="WHATSAPP")).status_code == 409
+    auto.configure({"simulation": False})
     result = client.patch(route, headers=USER, json=dict(body, delivery_mode="WHATSAPP"))
     assert result.status_code == 200
     job = db.reply_drafts.find_one({"dispatch_id": result.json["dispatch_id"]})
     assert job["simulation"] is False
-    assert auto.settings()["simulation"] is True
     claim = client.post("/api/device/" + job["dispatch_id"] + "/claim", headers=PHONE, json=refs)
     assert claim.json["approved_reply"] == body["approved_reply"]
     assert claim.json["simulation"] is False
@@ -210,9 +248,8 @@ def test_unavailable_ollama(client, monkeypatch):
     import intelligence.workflow as graph
     unreachable = SafeChat(model="qwen3:4b", base_url="http://127.0.0.1:1",
                            client_kwargs={"timeout": 2, "trust_env": False})
-    def offline(context, message):
-        return unreachable.invoke(message)
-    monkeypatch.setattr(graph, "analyze_message", offline)
+    from intelligence import reply_generation
+    monkeypatch.setattr(reply_generation, "llm", unreachable)
     monkeypatch.setattr(graph, "retrieve_batch_context", lambda batch: ([], []))
     cid = ObjectId()
     mid = db.messages.insert_one(dict(conversation_id=cid, content="Synthetic private question?",

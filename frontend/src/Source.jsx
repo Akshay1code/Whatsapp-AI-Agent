@@ -18,7 +18,10 @@ export default function Source({ mid }) {
             {m.sender_name} · {stamp(m.received_at)}
           </Link>
           <small>
-            {m.source === "whatsapp_export" ? "Imported" : "Live"} · {m.direction || "incoming"} · {m.message_type}
+            {m.source === "whatsapp_export" ? "Imported" : "Notification"} · {
+              m.record_kind === "notification_message" && m.direction !== "outgoing" && !m.device_direction
+                ? "Direction unverified" : m.direction || "Direction unavailable"
+            } · {m.message_type}
           </small>
           <h3>Original message</h3>
           <p>{m.content}</p>
@@ -31,6 +34,9 @@ export default function Source({ mid }) {
                 <p>Policy/workflow decision: {a.decision || "Unavailable"} · Approval: {a.approval_status || "Not recorded"}</p>
                 <p>{a.decision_reason || "No decision reason recorded."}</p>
                 {a.review_reason && <p>Review reason: {a.review_reason}</p>}
+                {a.approval_status === "MANUAL_REVIEW" && m.routing?.validation_rejection_reason && (
+                  <p><code>{m.routing.validation_rejection_reason}</code></p>
+                )}
                 {a.model_name && <small>Model: {a.model_name}</small>}
               </section>
               <details className="inset">
@@ -53,7 +59,7 @@ export default function Source({ mid }) {
                   </>
                 ) : <p>Batch timing was not recorded.</p>}
               </details>
-              <p>Action outcome: {a.decision === "IGNORE" || a.decision === "NOTIFY_USER" ? "Blocked or redirected by policy" : a.decision === "REVIEW_REQUIRED" || a.approval_status === "MANUAL_REVIEW" ? "Held for owner review" : a.approval_status === "PENDING_APPROVAL" ? "Draft awaits owner approval" : a.decision === "NO_REPLY_REQUIRED" ? "No reply action required" : "No policy block recorded"}</p>
+              <p>Action outcome: {a.approval_status === "PENDING_APPROVAL" ? "Draft awaits owner approval" : a.approval_status === "MANUAL_REVIEW" ? "No draft generated. Owner review required." : a.decision === "IGNORE" || a.decision === "NOTIFY_USER" ? "Blocked or redirected by policy" : a.decision === "NO_REPLY_REQUIRED" ? "No reply action required" : "No policy block recorded"}</p>
               {item && (
                 <details className="inset">
                   <summary>Attention recommendation · {item.severity} · {item.kind?.replaceAll("_", " ")}</summary>

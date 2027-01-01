@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from config.database import analysis_batches_collection
 
@@ -9,17 +10,28 @@ MAX_ATTEMPTS = 3
 
 def create_batch(buffer_document):
     message_ids = list(buffer_document.get("flushing_message_ids") or buffer_document.get("message_ids", []))
-    batch_id = f"{buffer_document['conversation_id']}:{','.join(str(item) for item in message_ids)}"
-    now = datetime.now(timezone.utc)
-    analysis_batches_collection.update_one(
-        {"batch_id": batch_id},
-        {"$setOnInsert": {"batch_id": batch_id,
-                           "conversation_id": buffer_document["conversation_id"],
-                           "message_ids": message_ids,
-                           "status": "PENDING", "attempts": 0,
-                           "created_at": now}}, upsert=True,
-    )
-    return analysis_batches_collection.find_one({"batch_id": batch_id})
+    conversation_id = buffer_document["conversation_id"]
+    while message_ids:
+        batch_id = f"{conversation_id}:{','.join(str(item) for item in message_ids)}"
+        existing = analysis_batches_collection.find_one({"batch_id": batch_id})
+        if existing:
+            return existing
+        assigned = {item for batch in analysis_batches_collection.find(
+            {"message_ids": {"$in": message_ids}}, {"message_ids": 1}) for item in batch["message_ids"]}
+        if assigned:
+            message_ids = [item for item in message_ids if item not in assigned]
+            continue
+        batch = {"batch_id": batch_id, "conversation_id": conversation_id, "message_ids": message_ids,
+                 "notification_key": buffer_document.get("notification_key"),
+                 "inbox_batch": True, "status": "PENDING", "attempts": 0,
+                 "created_at": datetime.now(timezone.utc)}
+        try:
+            analysis_batches_collection.insert_one(batch)
+        except DuplicateKeyError:
+            # A concurrent flush may have assigned some of these messages.
+            continue
+        return batch
+    return None
 
 
 def claim_next_batch():
@@ -44,8 +56,10 @@ def owner(batch):
     return {"batch_id": batch}
 
 
-def finish_batch(batch_id, status, error=None):
+def finish_batch(batch_id, status, error=None, *, review_reason=None, review_code=None):
     update = {"status": status, "finished_at": datetime.now(timezone.utc)}
+    if review_reason:
+        update.update(review_reason=review_reason, review_code=review_code)
     if error:
         update["error"] = type(error).__name__
         batch = analysis_batches_collection.find_one(owner(batch_id)) or {}

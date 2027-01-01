@@ -7,9 +7,10 @@ from config.database import conversations_collection
 
 def test_personal_verification_persists():
     name = uuid4().hex
-    first = resolve("PERSONAL", name, datetime.now(timezone.utc))
+    reference = uuid4().hex
+    first = resolve("PERSONAL", name, datetime.now(timezone.utc), reference)
     upsert_profile(first, {"user_verified": True, "reply_allowed": True})
-    second = resolve("PERSONAL", name, datetime.now(timezone.utc))
+    second = resolve("PERSONAL", name, datetime.now(timezone.utc), reference)
     assert first == second
     assert get_profile(second)["user_verified"] is True
     assert get_profile(second)["reply_allowed"] is True
@@ -33,12 +34,12 @@ def test_generic_titles_and_device_references():
     assert resolve("PERSONAL", "Name", stamp, uuid4().hex) != resolve("PERSONAL", "Name", stamp, ref)
 
 
-def test_existing_verified_record_wins_over_old_duplicates():
+def test_display_name_does_not_select_a_verified_record():
     name = uuid4().hex
     ids = [conversations_collection.insert_one({
         "conversation_type": "PERSONAL", "conversation_name": "unbound:" + uuid4().hex,
         "display_name": name}).inserted_id for _ in range(2)]
     upsert_profile(ids[0], {"user_verified": True, "reply_allowed": True})
-    assert resolve("PERSONAL", name, datetime.now(timezone.utc)) == ids[0]
+    assert resolve("PERSONAL", name, datetime.now(timezone.utc)) not in ids
     upsert_profile(ids[1], {"user_verified": True})
     assert resolve("PERSONAL", name, datetime.now(timezone.utc)) not in ids

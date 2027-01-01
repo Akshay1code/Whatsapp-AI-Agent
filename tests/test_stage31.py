@@ -55,22 +55,43 @@ def test_group_media_and_calls_preserved(body, kind):
     assert not filter_notification(dict(sender="Friends: Alice", message=body))["ignored"]
 
 
-def test_public_route_never_reads_history_or_vectors(monkeypatch):
+def plan(reply, needs_history=False):
+    return replies.ConversationPlan(intent="QUESTION", category="General", priority="LOW",
+        formality="INFORMAL", requires_reply=True, needs_history=needs_history, reply=reply)
+
+
+@pytest.mark.parametrize("question,answer", [
+    ("2 aur 2 kithne hote he bhai", "4 hote hain bhai!"),
+    ("Bhai, 8 aur 5 kitne hote hain?", "13 hote hain bhai!"),
+    ("teen guna chaar kitna hai?", "12 hota hai."),
+    ("दो और तीन कितने होते हैं भाई?", "5 होते हैं भाई!"),
+    ("८ घटा ३ कितना है?", "5 होता है।"),
+    ("Why does ice float?", "Ice is less dense than water."),
+    ("How much is six times seven?", "42"),
+    ("What is 15 divided by 3?", "5"),
+])
+def test_direct_answer_uses_one_call(monkeypatch, question, answer):
+    calls = []
+    def respond(prompt):
+        calls.append(prompt)
+        return plan(answer)
+    monkeypatch.setattr(replies, "llm", SimpleNamespace(with_structured_output=lambda *a, **k: RunnableLambda(respond)))
     monkeypatch.setattr(flow, "retrieve_context", forbidden)
     monkeypatch.setattr(flow, "retrieve_batch_context", forbidden)
-    monkeypatch.setattr(flow, "assemble_context", forbidden)
-    result = flow.retrieve_context_node(state())
-    assert result["context_requirement"] == "NOT_REQUIRED"
-    assert result["conversation_context"] == ""
-    assert result["retrieval_occurred"] is False
-    assert replies.generate_public_reply("7 + 5", {}) == "12"
+    monkeypatch.setattr(replies, "validate_reply", forbidden)
+    sample = state(question)
+    sample.update(flow.retrieve_context_node(sample))
+    sample.update(flow.analyze_node(sample))
+    assert not sample["retrieval_occurred"] and not sample["source_message_ids"]
+    assert flow.generate_reply_node(sample)["generated_reply"] == answer
+    assert len(calls) == 1
 
 
 def test_uncertain_route_is_recent_only(monkeypatch):
     from repositories import message_repository as messages
     sample = state("And then?")
     calls = []
-    monkeypatch.setattr(routing, "decide", lambda _: routing.Requirement(decision="UNCERTAIN", reason="Follow-up"))
+    monkeypatch.setattr(replies, "reason_batch", lambda *a: SimpleNamespace(requirement=lambda: routing.Requirement(decision="UNCERTAIN", reason="Follow-up")))
     monkeypatch.setattr(messages, "get_history_before", lambda *args: calls.append(args) or [])
     monkeypatch.setattr(flow, "retrieve_context", forbidden)
     monkeypatch.setattr(flow, "assemble_context", forbidden)
@@ -82,6 +103,7 @@ def test_uncertain_route_is_recent_only(monkeypatch):
 
 def test_personal_route_uses_scoped_retrieval(monkeypatch):
     sample = state("Kal apan kidhar gaye the?")
+    monkeypatch.setattr(replies, "reason_batch", lambda *a: plan("", True))
     calls = []
     monkeypatch.setattr(flow, "retrieve_context", lambda m: calls.append(m["conversation_id"]) or ([], []))
     result = flow.retrieve_context_node(sample)
@@ -95,13 +117,13 @@ def test_commitments_and_injection_never_use_public_shortcut(text):
 
 
 def test_structured_ambiguity_and_failure(monkeypatch):
-    import intelligence.llm as model
+    import intelligence.reply_generation as model
     seen = []
     def classify(prompt):
         seen.append(prompt)
-        return routing.Requirement(decision="UNCERTAIN", reason="Missing referent")
+        return plan("", True)
     monkeypatch.setattr(model, "llm", SimpleNamespace(with_structured_output=lambda *a, **k: RunnableLambda(classify)))
-    assert routing.decide("And that one?").decision == "UNCERTAIN"
+    assert routing.decide("And that one?").decision == "REQUIRED"
     assert len(seen) == 1
     monkeypatch.setattr(model, "llm", SimpleNamespace(with_structured_output=forbidden))
     assert routing.decide("And that one?").reason == "Routing unavailable"
@@ -199,6 +221,7 @@ def test_public_workflow_persists_pending_draft(monkeypatch):
         intent="QUESTION", category="General", formality="INFORMAL", priority="LOW", requires_reply=True))
     monkeypatch.setattr(flow, "ENABLE_STAGE2_ATTENTION", False)
     monkeypatch.setattr(flow, "retrieve_context", forbidden)
+    monkeypatch.setattr(replies, "reason_batch", lambda *a: plan("12"))
     result = flow.workflow.invoke(sample)
     draft = reply_drafts_collection.find_one({"message_id": sample["message_id"]})
     assert result["generated_reply"] == "12"

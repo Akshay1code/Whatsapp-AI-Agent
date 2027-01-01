@@ -44,18 +44,28 @@ def test_claim_requires_complete_matching_evidence(evidence, reply, accepted):
     assert (result is not None) is accepted
 
 
-def test_review_without_inference_or_storage(monkeypatch):
+def test_missing_context_offers_only_a_clarification_for_review(monkeypatch):
     def fail(*args, **kwargs):
-        pytest.fail("Missing context must not produce a draft")
+        pytest.fail("Missing context must not invoke reply inference")
     monkeypatch.setattr(replies, "reply_chain", type("Chain", (), {"invoke": fail}))
-    monkeypatch.setattr(workflow, "save_draft", fail)
     analysis = ClassifiedBatch(intent="QUESTION", category="Work", formality="FORMAL",
                                requires_reply=True, priority="MEDIUM")
     state = {"message": {"content": "What time?"}, "message_analysis": analysis,
              "conversation_context": "Preferences:\ncommunication_style: seven"}
     result = workflow.generate_reply_node(state)
-    assert result["approval_status"] == "MANUAL_REVIEW"
-    workflow.approval_node(result)
+    assert result["approval_status"] == "PENDING_APPROVAL"
+    assert result["decision"] == "REVIEW_REQUIRED"
+    assert result["reply_strategy"] == "CLARIFICATION"
+
+
+def test_rejected_public_reply_creates_reviewable_clarification(monkeypatch):
+    monkeypatch.setattr(replies, "generate_public_reply", lambda *args: None)
+    result = workflow.generate_reply_node({
+        "message": {"content": "What is this?"}, "context_requirement": "NOT_REQUIRED"})
+    assert result["approval_status"] == "PENDING_APPROVAL"
+    assert result["decision"] == "REVIEW_REQUIRED"
+    assert result["generated_reply"]
+    assert result["validation_rejection_reason"] == "PUBLIC_REPLY_REJECTED"
 
 
 def test_only_confirmed_style():

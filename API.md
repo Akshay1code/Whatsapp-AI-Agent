@@ -11,7 +11,7 @@ IDs in paths are MongoDB ObjectId strings except session and dispatch IDs. Dates
 | Method and endpoint | Auth | JSON body | Success fields and specific errors |
 |---|---|---|---|
 | GET /health | public | none | database, simulation. MongoDB unavailable 503. Does not load a model |
-| POST /api/notification | D | sender, message, recipient_reference, notification_id, optional event_id | conversation_id, message_id. Duplicate event with different content 409, busy 429 |
+| POST /api/notification | D | MacroDroid sends four strings: sender, message, android_notification_id, notification_timestamp | conversation_id, message_id, capture_id. Duplicate legacy event with different content 409, busy 429. See the [MacroDroid payload](docs/macrodroid_delivery.md) |
 | GET /api/dashboard | U | none | conversations, messages, alerts, pending_tasks, pending_drafts counts |
 | GET /api/conversations | U | none | page of _id, display_name when available, conversation_type, conversation_name, last_message_at |
 | GET /api/conversations/{id}/messages | U | none | page of _id, conversation_id, sender_name, message_type, content, received_at, optional direction |
@@ -25,9 +25,9 @@ IDs in paths are MongoDB ObjectId strings except session and dispatch IDs. Dates
 | GET /api/agent/activity | U | none | page of analysis records |
 | GET /api/agent/queue-status | U | none | active_buffers, flushing_buffers, pending_batches, processing_batches, completed_batches, failed_batches, manual_review_batches, average_processing_time_seconds, oldest_pending_batch_age_seconds |
 
-Use an opaque stable recipient reference and a distinct notification instance ID, both URL-safe identifiers of at most 128 characters. UUID hex strings are suitable. No phone numbers, notification text or display names as identifiers. Missing reference creates an isolated unbound conversation. Missing either field prevents dispatch. Use a unique event ID per message. If omitted, notification_id is used for deduplication. Group syntax is `Group: Sender`. Export imports are separate from device-bound identities. Never merge by name.
+Use an opaque stable recipient reference for the account and contact. If the device omits it, the backend can derive one from the account namespace, WhatsApp package and notification tag. The backend issues `capture_id`; a genuinely stable source `event_id` can deduplicate delivery of the same logical message. A numeric Android notification ID or notification key identifies a slot. Group syntax is `Group: Sender`, with an optional `sender_reference` separate from the group's recipient reference. Unbound notifications and historical imports remain separate from reference-bound identities.
 
-Profile fields are relationship_type (FRIEND, FAMILY, PROFESSIONAL, ACADEMIC, UNKNOWN), preferred_language, communication_style, commonly_discussed_topics (strings), user_verified, reply_allowed, auto_reply_allowed, group_allowed (booleans). Explicit user_verified and reply_allowed are mandatory for any simulated delivery. Group simulations also require group_allowed and global allow_groups.
+Personal contact PATCH accepts `reply_mode` as `DISABLED`, `HUMAN_APPROVAL`, or `AUTOMATIC_REPLY`. Existing clients may send `reply_allowed` and `auto_reply_allowed` instead. Verification remains separate. Profiles also support relationship_type, preferred_language, communication_style, commonly_discussed_topics, auto_reply_cooldown_seconds and auto_reply_hourly_limit. Group simulations require the separate group settings and verified canonical participants.
 
 ## Owner operations
 
@@ -50,9 +50,9 @@ Profile fields are relationship_type (FRIEND, FAMILY, PROFESSIONAL, ACADEMIC, UN
 
 Task creation requires title. Optional conversation_id, due_date, remind_at, confirmed, status (PENDING, COMPLETED, CANCELLED). Example `{"title":"Review paper","remind_at":"2027-03-01T09:00:00+05:30"}`. Owner-created tasks default confirmed. Inferred tasks retain source_message_ids and kind. To schedule, PATCH with confirmed true and an explicit remind_at. A due date alone does not schedule a reminder. No push delivery.
 
-Settings defaults are mode HUMAN_APPROVAL, kill_switch false, allow_groups false, quiet_start 0, quiet_end 0, hourly_limit 10, blocked_categories [Finance, Health, Legal], fallback "Message received.", simulation true (immutable). Allowed modes also include ANALYSIS_ONLY and SELECTIVE_AUTO_REPLY. Selective mode may propose a fallback for a permitted friend or family member. It still requires human approval. Quiet hours are integer local hours [start,end), wrap overnight, equal values disable. Global rolling claim limit 1–100. Allowed fallback texts are "Message received.", "Thanks for the message.", "Message mil gaya.".
+Settings default to HUMAN_APPROVAL and simulation. SELECTIVE_AUTO_REPLY can queue eligible drafts for explicitly opted-in contacts. ANALYSIS_ONLY and the kill switch block delivery. Quiet hours are integer local hours [start,end) and wrap overnight. Equal values disable the quiet window. The global rolling claim limit is 1–100. Live delivery additionally requires the deployment interlocks described in the [MacroDroid guide](docs/macrodroid_delivery.md).
 
-## Drafts and simulated delivery
+## Drafts and delivery
 
 | Method and endpoint | Auth | JSON body | Success fields and specific errors |
 |---|---|---|---|
@@ -60,11 +60,14 @@ Settings defaults are mode HUMAN_APPROVAL, kill_switch false, allow_groups false
 | PATCH /api/reply-drafts/{id} | U | approval_status REJECTED or EXPIRED, or APPROVED plus version and approved_reply | approval_status for rejection/expiry. For approval returns dispatch_id and delivery_status. Stale, blocked or changed 409 |
 | GET /api/dispatches | U | none | page of approved drafts with dispatch_id, draft_id, approved_version, approved_reply, recipient_reference, notification_id, attempts, delivery_status, queued_at, expires_at |
 | POST /api/dispatches/{key}/cancel | U | {} | delivery_status CANCELLED or 409 if terminal |
-| GET /api/device/pending | D | none | page of queued metadata only. dispatch_id, recipient_reference, notification_id, expires_at |
-| POST /api/device/{key}/claim | D | match, recipient_reference, notification_id | simulation, delivery_status and only on CLAIMED, claim_id and approved_reply. Already claimed or rate-limited 409 |
-| POST /api/device/{key}/report | D | match, recipient_reference, notification_id, claim_id, result | simulation and delivery_status. Invalid claim 409. DISPATCHED rejected |
+| GET /api/reply-drafts/{id}/delivery-review | U | none | exact capture and recipient details, draft version, confirmation_required and single_source |
+| GET /api/device/pending | D | none | page of queued metadata including dispatch_id, capture_id, recipient_reference, notification_title, notification_text, package_name, expires_at, simulation, requires_observed_recipient_reference and requires_notification_target_binding |
+| POST /api/device/{key}/claim | D | match, capture_id, recipient_reference, notification_title, notification_text, package_name, match_count. Live EXACT also requires observed_recipient_reference, Boolean is_group_summary=false and Boolean notification_target_bound=true | simulation, delivery_status and only on CLAIMED, claim_id, approved_reply and lease_until. Already claimed or rate-limited 409 |
+| POST /api/device/{key}/report | D | same exact matching fields plus claim_id and result. Observed recipient evidence is optional on reports | simulation and delivery_status. Invalid claim 409 |
 
-Approve the exact displayed version using e.g. `{"approval_status":"APPROVED","version":1,"approved_reply":"Yoga begins at sunrise."}`. No edit-on-approve. Repeating approval returns the same job. Draft lifetime 24 hours, queued lifetime five minutes, claim lease 60 seconds. A newer notification invalidates the old target. A mismatch or match MISSING, EXPIRED or AMBIGUOUS cancels without returning text. Only EXACT can claim. Report SIMULATED, FAILED (definite nonexecution), or UNKNOWN_DELIVERY. An expired claim becomes UNKNOWN_DELIVERY. Never retry uncertain execution. The only supported successful terminal outcome is SIMULATED. DISPATCHED is reserved for future verified transport. Simulation produces no outgoing history.
+Approve the exact displayed version using e.g. `{"approval_status":"APPROVED","version":1,"approved_reply":"Yoga begins at sunrise."}`. Repeating approval returns the same job. Draft lifetime is 24 hours, queued lifetime five minutes, and the claim lease 60 seconds. A newer notification invalidates the old target. MISSING, EXPIRED, AMBIGUOUS and failed exact checks cancel without releasing reply text. Report SIMULATED, ATTEMPTED (live action attempted), NOTIFICATION_UNAVAILABLE, FAILED, or UNKNOWN_DELIVERY. An expired claim becomes UNKNOWN_DELIVERY. Retrying an acknowledgement is safe. Retrying the phone action after an uncertain result can duplicate it. ATTEMPTED provides no delivery confirmation.
+
+For a live approval of a single capture with unknown direction, include `"delivery_mode":"WHATSAPP"` and `"owner_confirmation":{"incoming":true,"capture_id":"<original capture>","recipient_reference":"<reviewed reference>"}` in the owner approval request. The confirmation is valid only in Human Approval mode and is tied to the approved version. It supplies no device direction or source event identity. Simulation and device report bodies require no confirmation.
 
 ## Local browser integration
 

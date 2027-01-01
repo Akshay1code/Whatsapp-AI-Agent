@@ -46,7 +46,10 @@ def test_full_draft_workflow_with_mocked_llm_and_storage(monkeypatch):
                                     formality="INFORMAL", priority="LOW",
                                     requires_reply=True)
     monkeypatch.setattr(workflow_module, "retrieve_context", lambda message: ([], []))
-    monkeypatch.setattr(workflow_module, "analyze_message", lambda context, message: fake_analysis)
+    from intelligence import reply_generation as replies
+    monkeypatch.setattr(replies, "reason_batch", lambda *args: replies.ConversationPlan(
+        intent="QUESTION", category="Casual", formality="INFORMAL", priority="LOW",
+        requires_reply=True, needs_history=True, reply=""))
     monkeypatch.setattr(workflow_module, "generate_reply", lambda context, message, analysis: "Sure, sounds good!")
     monkeypatch.setattr(workflow_module, "save_draft", lambda *args, **kwargs: None)
     monkeypatch.setattr(workflow_module, "save_analysis", lambda *args, **kwargs: None)

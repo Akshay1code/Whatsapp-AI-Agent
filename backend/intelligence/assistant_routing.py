@@ -28,7 +28,7 @@ REPLIES = {
 def _normalise(query):
     q = unicodedata.normalize("NFKC", query).casefold().strip()
     q = re.sub(r"(.)\1{2,}", r"\1", q)
-    return re.sub(r"[^\w\s']", " ", q, flags=re.UNICODE).strip()
+    return re.sub(r"[^\w\s'\u0900-\u097f]", " ", q, flags=re.UNICODE).strip()
 
 
 def _small_reply(intent, q):
@@ -47,11 +47,26 @@ def route_query(query):
         return "GREETING", _small_reply("GREETING", q)
     if not core and re.fullmatch(rf"(?:{ack}|{fillers})+", q):
         return "ACKNOWLEDGEMENT", _small_reply("ACKNOWLEDGEMENT", q)
-    if re.search(r"reply mat|jawab mat|don't reply|do not reply|pause|resume|approval|band kar", q):
+    if re.search(r"reply mat|jawab mat|don't reply|do not reply|pause|resume|band kar", q):
         return "AUTOMATION_INSTRUCTION", None
-    if re.search(r"(?:how many|count|kitne|कितने|analytics|statistics).*(?:message|chat|reply|replies|messages|chats)|(?:messages|chats).*(?:today|aaj|count)", q):
+    if re.search(r"what (?:is|are) (?:a |an )?|का अर्थ|का मतलब|kya hota hai", q) and not re.search(
+            r"\bmy\b|मेरी|मेरे", q):
+        return "GENERAL_QUESTION", None
+    if re.search(r"pending|unanswered|unreplied|(?:reply|jawab).*ba?aki|बाकी|लंबित", q):
         return "ANALYTICS", None
-    if re.search(r"\b(?:yesterday|last week|kal|pichle hafte|bola|kya kaha|what did|who said|message|chat|conversation|whatsapp|commitment)\b|[\u0900-\u097f]", q):
+    if "approval" in q:
+        return "AUTOMATION_INSTRUCTION", None
+    if re.search(r"(?:how many|count|kitne|कितने|analytics|statistics).*(?:message|chat|reply|replies)"
+                 r"|(?:messages|chats).*(?:today|aaj|count)", q):
+        return "ANALYTICS", None
+    if re.search(
+        r"\b(?:(?:ask|asked|tell|told|texted|messaged) me|my (?:meeting|appointment|chats?|messages?)"
+        r"|meeting with|said to me|what did .+ (?:say|ask|send|tell)|reply to|bola|boli|kya kaha"
+        r"|poocha|pucha|meri meeting|mere chats?|chat summary|summari[sz]e .*chats?"
+        r"|messages? (?:from|with)|conversation with|important messages?|commitments?"
+        r"|(?:chat|chats|messages?) (?:ka|ki|with)|(?:his|her|their) messages?)\b"
+        r"|ने क्या|मुझसे|मेरी मीटिंग|चैट|संदेश|क्या पूछा|क्या बोला", q
+    ):
         return "HISTORICAL_RETRIEVAL", None
     if re.search(r"\b(?:how are you|kaise ho)\b", q):
         return "CASUAL_CONVERSATION", "I'm good, thanks! What’s up?"

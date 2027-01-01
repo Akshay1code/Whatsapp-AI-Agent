@@ -19,6 +19,7 @@ from intelligence.retrieval.context_builder import redact
 from preprocessing.historical_importer import preview_chat, commit_preview
 from repositories.assistant_repository import get_session
 from services import automation as auto
+from services.device import AndroidNotificationKey
 from services.reminders import tick
 
 api = Blueprint("resources", __name__)
@@ -32,20 +33,31 @@ def clean(value):
             value = value.replace(tzinfo=timezone.utc)
         return value.astimezone(auto.IST).isoformat()
     if isinstance(value, dict):
-        return {k: clean(v) for k, v in value.items()
+        # Android notification identity is opaque platform metadata. Device
+        # claim verification requires byte-for-byte values, so preserve this
+        # nested object; it is only projected by authenticated device routes.
+        return {k: (v if k == "device_notification" else clean(v)) for k, v in value.items()
                 if k not in {"event_id", "claim_id_internal", "import_fingerprint", "key", "origin"}}
     if isinstance(value, (list, tuple)):
         return [clean(v) for v in value]
     if isinstance(value, str):
+        android_key = isinstance(value, AndroidNotificationKey)
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
             return value
         for key in ("WEBHOOK_TOKEN", "USER_API_TOKEN", "DEVICE_TOKEN"):
             secret = os.getenv(key)
             if secret:
                 value = value.replace(secret, "[REDACTED]")
-        if re.search(r"(?i)\b(otp|pin|password|credential|passcode|verification code|bearer|token|secret|api.key|passwd)\b", value):
+        if re.search(r"(?i)\b(otp|pin|password|credential|passcode|verification code|bearer|token|api.key|passwd)\b", value):
             return "[REDACTED]"
         value = re.sub(r"(?i)(?:sk-|ghp_|eyJ)[A-Za-z0-9_.-]{12,}", "[REDACTED]", value)
+        if re.fullmatch(r"\d{4,8}", value) or ("|com.whatsapp|" in value and not android_key
+                                                  and re.search(r"\|\d{4,8}$", value)):
+            return "[REDACTED]"
+        if android_key:
+            prefix, separator, uid = value.rpartition("|")
+            if uid.isdecimal():
+                return redact(prefix) + separator + uid
         if re.fullmatch(r"[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}", value):
             return value
         return redact(value)
@@ -87,10 +99,7 @@ def authenticated():
         return False
     if not device and user and "Authorization" not in request.headers:
         if request.path == "/api/session" and request.method == "POST":
-            # Login is the one unauthenticated session operation. The POST
-            # handler creates the short-lived desk cookie after the token is
-            # validated by the frontend's login flow.
-            return True
+            return False  # A new owner session requires the bearer token.
         with session_lock:
             expires, owner = sessions.get(request.cookies.get("desk"), (0, None))
         return (request.headers.get("X-Agent-Desk") == "1" and
@@ -118,7 +127,8 @@ def install(app):
             return jsonify(success=False, error="Unauthorized"), 401
         if request.path == "/api/import" and request.mimetype == "multipart/form-data":
             return
-        if request.method in ("POST", "PATCH") and not isinstance(request.get_json(silent=True), dict):
+        if (request.method in ("POST", "PATCH") and request.path != "/api/notification"
+                and not isinstance(request.get_json(silent=True), dict)):
             raise BadRequest()
 
     @app.errorhandler(Exception)
@@ -140,6 +150,13 @@ def install(app):
     @app.after_request
     def private(response):
         response.headers["Cache-Control"] = "no-store"
+        operation = {"/api/device/dispatch": "dispatch", "/api/device/ack": "ack"}.get(request.path)
+        if operation and response.status_code >= 400:
+            reason = {400: "INVALID_REQUEST", 401: "UNAUTHORIZED", 403: "ORIGIN_DENIED",
+                      404: "NOT_FOUND", 409: "CONFLICT", 413: "REQUEST_TOO_LARGE",
+                      503: "DEPENDENCY_UNAVAILABLE"}.get(response.status_code, "HTTP_ERROR")
+            app.logger.warning("Device request rejected operation=%s reason=%s status=%d",
+                               operation, reason, response.status_code)
         return response
 
 
@@ -186,6 +203,44 @@ def health():
     return jsonify(success=True, database="ready", simulation=True)
 
 
+def dashboard_batches():
+    rows = list(db.conversation_buffers.find(
+        {"status": {"$in": ["ACTIVE", "READY", "FLUSHING"]}}).sort("first_message_at", 1).limit(12))
+    rows += list(db.analysis_batches.find().sort("created_at", -1).limit(8))
+    result = []
+    for row in rows:
+        ids = row.get("flushing_message_ids") or row.get("message_ids")
+        if not ids:
+            continue
+        cid = row["conversation_id"]
+        contact = db.conversations.find_one({"_id": cid}, {"display_name": 1}) or {}
+        messages = list(db.messages.find({"conversation_id": cid, "_id": {"$in": ids}},
+                        {"content": 1, "sender_name": 1, "received_at": 1, "notification_at": 1, "routing": 1}))
+        if not messages:
+            continue
+        messages.sort(key=lambda m: (m.get("notification_at", m["received_at"]), m["received_at"], m["_id"]))
+        draft = db.reply_drafts.find_one({"batch_id": row["batch_id"]}) if row.get("batch_id") else None
+        review_fields = {}
+        if row["status"] == "MANUAL_REVIEW" and not draft:
+            analysis = db.message_analysis.find_one(
+                {"batch_id": row["batch_id"], "conversation_id": cid},
+                {"review_reason": 1, "decision_reason": 1, "message_id": 1}) or {}
+            source_id = analysis.get("message_id") or messages[-1]["_id"]
+            source = next((m for m in messages if m["_id"] == source_id), messages[-1])
+            code = (source.get("routing") or {}).get("validation_rejection_reason") or row.get("review_code")
+            review_fields = dict(review_reason=analysis.get("review_reason") or analysis.get("decision_reason")
+                                 or row.get("review_reason") or "No detailed review reason was recorded",
+                                 review_code=code, review_source_id=source["_id"])
+        elif row["status"] == "FAILED":
+            review_fields = dict(review_reason="Reply processing failed after retries",
+                                 review_code=row.get("error"), review_source_id=messages[-1]["_id"])
+        result.append(dict(_id=row["_id"], name=contact.get("display_name") or messages[0].get("sender_name"),
+                           status=row["status"], deadline=row.get("process_after"),
+                           messages=[m["content"] for m in messages], reply=(draft or {}).get("generated_reply"),
+                           draft_approval_status=(draft or {}).get("approval_status"), **review_fields))
+    return result
+
+
 @api.get("/api/dashboard")
 def dashboard():
     tick()
@@ -202,8 +257,10 @@ def dashboard():
     attention = list(db.attention_items.find({"status": {"$in": ["OPEN", "ACKNOWLEDGED"]}})
                      .sort([("severity", -1), ("updated_at", -1)]).limit(5)) if ENABLE_STAGE2_ATTENTION else []
     attention_open = db.attention_items.count_documents({"status": "OPEN"}) if ENABLE_STAGE2_ATTENTION else 0
-    return jsonify(success=True, attention_enabled=ENABLE_STAGE2_ATTENTION,
-                   attention=attention, attention_open=attention_open,
+    diagnostics = {row.pop("_id"): row for row in db.device_diagnostics.find(
+        {"_id": {"$in": ["capture", "dispatch"]}}, {"reason": 1, "stage": 1, "age_ms": 1, "at": 1})}
+    return jsonify(success=True, attention_enabled=ENABLE_STAGE2_ATTENTION, device_diagnostics=diagnostics,
+                   attention=attention, attention_open=attention_open, message_batches=dashboard_batches(),
                    security=db.alerts.count_documents({"category":"SECURITY","status":{"$in":["OPEN","ACKNOWLEDGED"]}}),
                    security_active=db.alerts.count_documents({"category":"SECURITY","status":"OPEN","severity":"HIGH"}),
                    alert_categories=list(db.alerts.aggregate([{"$match":{"status":"OPEN"}},{"$group":{"_id":"$category","count":{"$sum":1}}}])),
@@ -212,13 +269,21 @@ def dashboard():
                    important=db.message_analysis.count_documents({"analysis.priority":"HIGH"}),
                    pending_jobs=db.analysis_jobs.count_documents({"status":"pending"})+db.analysis_batches.count_documents({"status":"PENDING"}),
                    processing=db.analysis_jobs.count_documents({"status":"processing"})+db.analysis_batches.count_documents({"status":"PROCESSING"}),
-                   approvals=list(auto.drafts.find({"approval_status":"PENDING_APPROVAL"},{"generated_reply":1,"approval_status":1,"created_at":1,"version":1}).sort("_id",-1).limit(4)),
+                   approvals=list(auto.drafts.find({"approval_status":"PENDING_APPROVAL"},{"generated_reply":1,"approval_status":1,"created_at":1,"version":1,"personalization":1,"source_message_ids":1,"incoming_ids":1}).sort("_id",-1).limit(4)),
                    recent=list(auto.drafts.find({"dispatch_id":{"$exists":True}},{"delivery_status":1,"generated_reply":1,"updated_at":1}).sort("updated_at",-1).limit(4)),
                    activity=list(db.message_analysis.find({},{"decision":1,"decision_reason":1,"created_at":1}).sort("_id",-1).limit(4)),
                    conversations=db.conversations.count_documents({}),
                    messages=db.messages.count_documents({}), alerts=db.alerts.count_documents({"read": False}),
                    pending_tasks=db.tasks.count_documents({"status": "PENDING"}),
-                   pending_drafts=db.reply_drafts.count_documents({"approval_status": "PENDING_APPROVAL"}))
+                   pending_drafts=db.reply_drafts.count_documents({"approval_status": "PENDING_APPROVAL"}),
+                   recent_contacts=list(db.messages.aggregate([
+                       {"$match": {"direction": {"$ne": "outgoing"}, "sender_name": {"$exists": True}}},
+                       {"$sort": {"received_at": -1}},
+                       {"$group": {"_id": "$conversation_id", "name": {"$first": "$sender_name"},
+                                   "last_message": {"$first": "$content"}, "last_at": {"$first": "$received_at"},
+                                   "message_count": {"$sum": 1}}},
+                       {"$sort": {"last_at": -1}}, {"$limit": 6}
+                   ])))
 
 
 @api.get("/api/messages/incoming")
@@ -235,7 +300,15 @@ def incoming_messages():
 @api.get("/api/conversations")
 def conversations():
     q = re.escape(request.args.get("q","")[:100])
-    return page(db.conversations, {"$or":[{field:{"$regex":q,"$options":"i"}} for field in ("conversation_name","display_name")]} if q else {})
+    query = {"$or": [{field: {"$regex": q, "$options": "i"}}
+                     for field in ("conversation_name", "display_name")]} if q else {}
+    if request.args.get("contacts_only") == "1":
+        query.update(conversation_type="PERSONAL", conversation_name={"$regex": "^ref:"})
+    elif request.args.get("personal_only") == "1":
+        query["conversation_type"] = "PERSONAL"
+    elif request.args.get("include_contacts") != "1":
+        query["identity_only"] = {"$ne": True}
+    return page(db.conversations, query)
 
 
 @api.post("/api/settings/instruction")
@@ -354,7 +427,7 @@ def historical():
 @api.route("/api/settings", methods=["GET", "PATCH"])
 def settings():
     values = auto.configure(request.json) if request.method == "PATCH" else auto.settings()
-    return jsonify(success=True, settings=values)
+    return jsonify(success=True, settings={**values, "dispatch_mode": auto.dispatch_mode(values)})
 
 
 @api.get("/api/owner-profile/preferences")
@@ -372,25 +445,33 @@ def change_owner_preference(preference_id=None):
         raise BadRequest()
     if request.method == "POST" and data.get("status", "CONFIRMED") != "CONFIRMED":
         raise BadRequest()
-    if preference_id and not any(item.get("id") == preference_id for item in get_owner_profile().get("preferences", [])):
+    previous = next((item for item in get_owner_profile().get("preferences", [])
+                     if item.get("id") == preference_id), {})
+    if preference_id and not previous:
         raise NotFound()
-    expiry = data.get("expires_at")
-    if expiry:
+    expiry = data.get("expires_at", previous.get("expires_at"))
+    if expiry and "expires_at" in data:
         expiry = datetime.fromisoformat(string(expiry))
         if not expiry.tzinfo:
             raise BadRequest()
         expiry = expiry.astimezone(timezone.utc)
-    item = save_preference(data["value"], status=data.get("status", "CONFIRMED"),
-        source=data.get("source", "owner_edit"), confidence=data.get("confidence", 1.0),
-        expires_at=expiry, preference_id=preference_id, category=data.get("category", "general"))
+    with auto.lock:
+        if previous:
+            db.contact_profiles.update_many({"shared_fact_ids": preference_id},
+                                            {"$pull": {"shared_fact_ids": preference_id}})
+        item = save_preference(data["value"], status=data.get("status", previous.get("status", "CONFIRMED")),
+            source=data.get("source", "owner_edit"), confidence=data.get("confidence", 1.0),
+            expires_at=expiry, preference_id=preference_id, category=data.get("category", previous.get("category", "general")))
     return jsonify(success=True, preference=item)
 
 
 @api.delete("/api/owner-profile/preferences/<preference_id>")
 def remove_owner_preference(preference_id):
     from repositories.owner_profile_repository import delete_preference
-    if not delete_preference(preference_id):
-        raise NotFound()
+    with auto.lock:
+        if not delete_preference(preference_id):
+            raise NotFound()
+        db.contact_profiles.update_many({"shared_fact_ids": preference_id}, {"$pull": {"shared_fact_ids": preference_id}})
     return jsonify(success=True)
 
 
@@ -452,7 +533,7 @@ def dispatches():
 
 @api.post("/api/dispatches/<key>/cancel")
 def cancel(key):
-    result = auto.drafts.update_one({"dispatch_id": key, "delivery_status": {"$in": ["QUEUED", "CLAIMED"]}},
+    result = auto.drafts.update_one({"dispatch_id": key, **auto.CANCELLABLE},
                                      {"$set": {"delivery_status": "CANCELLED","updated_at":auto.now(),"failure_reason":"Owner cancelled"}})
     if not result.matched_count:
         raise Conflict()
@@ -462,10 +543,29 @@ def cancel(key):
 @api.get("/api/device/pending")
 def pending():
     auto.sweep()
-    return page(auto.drafts, {"delivery_status": "QUEUED"},
-                {"notification_id": 1, "recipient_reference": 1, "dispatch_id": 1, "expires_at": 1,
-                 "notification_title": 1, "notification_text": 1, "device_notification": 1,
-                 "simulation": 1})
+    limit = int(request.args.get("limit", 30))
+    if not 1 <= limit <= 100:
+        raise BadRequest()
+    query = {"delivery_status": "QUEUED"}
+    if "before" in request.args:
+        query["_id"] = {"$lt": oid(request.args["before"])}
+    rows = []
+    fields = ("_id", "notification_id", "capture_id", "recipient_reference", "dispatch_id",
+              "expires_at", "notification_title", "notification_text", "device_notification", "simulation")
+    for job in auto.drafts.find(query).sort("_id", -1):
+        if not auto.offer_to_device(job):
+            continue
+        row = {field: job[field] for field in fields if field in job}
+        row["package_name"] = (row.get("device_notification") or {}).get("package_name", "com.whatsapp")
+        row["requires_observed_recipient_reference"] = not job.get("simulation", True)
+        row["requires_notification_target_binding"] = not job.get("simulation", True)
+        if not job.get("simulation", True) and job.get("approval_source") == "HUMAN":
+            row["supported_notification_target_modes"] = ["EXACT_KEY", "TITLE_TEXT"]
+        rows.append(row)
+        if len(rows) > limit:
+            break
+    cursor = rows[limit - 1]["_id"] if len(rows) > limit else None
+    return jsonify(success=True, items=rows[:limit], next_cursor=cursor)
 
 
 @api.post("/api/device/<key>/claim")
@@ -473,11 +573,22 @@ def pending():
 def execution(key):
     job = auto.transition(key, request.json, claim=request.path.endswith("/claim"))
     result = dict(delivery_status=job["delivery_status"], simulation=job.get("simulation", True))
+    if job["delivery_status"] == "CANCELLED" and job.get("failure_details"):
+        result.update(failure_reason=job["failure_reason"], failure_details=job["failure_details"])
     if job["delivery_status"] == "CLAIMED":
-        result.update(claim_id=job["claim_id"], approved_reply=job["approved_reply"],
+        result.update(claim_id=job["claim_id"],
+                      capture_id=job.get("capture_id"), recipient_reference=job.get("recipient_reference"),
                       notification_title=job.get("notification_title"), notification_text=job.get("notification_text"),
                       device_notification=job.get("device_notification", {}),
+                      package_name=(job.get("device_notification") or {}).get("package_name", "com.whatsapp"),
                       lease_until=job["lease_until"])
+        if job.get("notification_target_mode") == "TITLE_TEXT":
+            result.update(notification_target_mode="TITLE_TEXT", reply_authorized=bool(job.get("reply_authorized_at")))
+            if job.get("reply_authorized_at"):
+                result.update(approved_reply=job["approved_reply"],
+                              reply_authorization_until=job["reply_authorization_until"])
+        else:
+            result["approved_reply"] = job["approved_reply"]
     return jsonify(success=True, **result)
 
 
@@ -624,8 +735,28 @@ def history():
     return page(auto.drafts, {"approval_status":status}, {"claim_id":0,"recipient_reference":0,"notification_id":0})
 
 
+@api.get("/api/reply-drafts/<did>/delivery-review")
+def delivery_review(did):
+    draft = required(auto.drafts.find_one({"_id": oid(did)}))
+    source = db.messages.find_one({"_id": draft["message_id"], "conversation_id": draft["conversation_id"]}) or {}
+    contact = db.conversations.find_one({"_id": draft["conversation_id"]}) or {}
+    cfg = auto.settings()
+    prepared = {**draft, "simulation": cfg["simulation"], "capture_id": source.get("capture_id"),
+                "approval_source": "HUMAN", "owner_confirmation": None}
+    block_reason = auto.missing_dispatch_binding(draft, source) or auto.delivery_block_reason(prepared, review=True)
+    return jsonify(success=True, version=draft["version"],
+                   dispatch_mode=auto.dispatch_mode(cfg), block_reason=block_reason,
+                   capture_id=source.get("capture_id"), recipient_reference=source.get("recipient_reference"),
+                   recipient_name=contact.get("display_name") or source.get("sender_name"),
+                   notification_title=source.get("notification_title"),
+                   notification_text=source.get("notification_text"),
+                   confirmation_required=not cfg["simulation"] and source.get("device_direction") is None,
+                   single_source=draft.get("incoming_ids") == [source.get("_id")])
+
+
 @api.patch("/api/reply-drafts/<did>/text")
 def revise(did):
+    from repositories.reply_draft_repository import correction
     from datetime import timedelta
     version = request.json.get("version")
     if type(version) is not int:
@@ -634,9 +765,15 @@ def revise(did):
            "created_at":{"$gt":auto.now()-timedelta(hours=24)}}
     with auto.lock:
         stamp = auto.now()
-        if not auto.drafts.update_one(key,{"$set":{"generated_reply":string(request.json.get("text"),3000),
-                                                  "updated_at":stamp},"$inc":{"version":1},
-                                      "$push":{"provenance_history":{"kind":"draft_revised","at":stamp}}}).matched_count:
+        text = string(request.json.get("text"), 3000)
+        draft = auto.drafts.find_one(key)
+        if not draft:
+            raise Conflict()
+        events = {"provenance_history": {"kind": "draft_revised", "at": stamp}}
+        if draft.get("generated_reply") and draft["generated_reply"] != text:
+            events["feedback"] = correction(draft, text, stamp)
+        if not auto.drafts.update_one(key, {"$set": {"generated_reply": text, "updated_at": stamp},
+                                             "$inc": {"version": 1}, "$push": events}).matched_count:
             raise Conflict()
     return jsonify(success=True)
 
@@ -672,3 +809,14 @@ def worker_health():
 
 
 
+
+
+@api.post("/api/device/dispatch")
+@api.post("/api/device/ack")
+def device_operation():
+    from services.device import acknowledge, dispatch
+    body = request.get_json()
+    result = acknowledge(body) if request.path.endswith("/ack") else dispatch(body, clean)
+    response = jsonify(result)
+    response.headers["Cache-Control"] = "no-store"
+    return response
